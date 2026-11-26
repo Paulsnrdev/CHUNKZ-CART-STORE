@@ -80,26 +80,42 @@
   (function (w, d) {
     var mode = new URLSearchParams(w.location.search).get('preview');
     var bf = {
+      // The Black Friday look (hero + countdown) shows from `showFrom`; sale PRICES only from `start`.
+      // Between the two the hero says "Starts 27 Nov" and counts down to the start (html.bf-ui.bf-soon).
+      showFrom: Date.parse('2026-11-26T00:00:00+01:00'),
       start:   Date.parse('2026-11-27T00:00:00+01:00'),
       end:     mode === 'bf-end' ? Date.now() + 15000 : Date.parse('2026-12-02T23:59:59+01:00'),
       preview: mode === 'bf' || mode === 'bf-end',
-      active:  false,
+      active:  false,   // sale prices on
+      ui:      false,   // Black Friday hero on (teaser or live)
       _subs:   [],
       isLive: function (now) {
         now = now || Date.now();
         return now < bf.end && (bf.preview || now >= bf.start);
       },
+      isUi: function (now) {
+        now = now || Date.now();
+        return now < bf.end && (bf.preview || now >= bf.showFrom);
+      },
       onChange: function (fn) { bf._subs.push(fn); },
-      // Re-checks the window; flips html.bf-on and notifies subscribers only on a real change.
+      // Re-checks the window; flips html.bf-ui / bf-soon / bf-on and notifies
+      // subscribers only when the PRICES change.
       sync: function () {
-        var on = bf.isLive();
-        if (on === bf.active) return;
+        var now = Date.now(), on = bf.isLive(now), ui = bf.isUi(now), uiChanged = ui !== bf.ui;
+        var cl = d.documentElement.classList;
+        bf.ui = ui;
+        cl.toggle('bf-ui', ui);
+        cl.toggle('bf-soon', ui && !on);
+        if (on === bf.active) { if (uiChanged) bf._subs.forEach(function (fn) { try { fn(on); } catch (e) { console.error(e); } }); return; }
         bf.active = on;
-        d.documentElement.classList.toggle('bf-on', on);
+        cl.toggle('bf-on', on);
         bf._subs.forEach(function (fn) { try { fn(on); } catch (e) { console.error(e); } });
       }
     };
     bf.active = bf.isLive();
+    bf.ui = bf.isUi();
+    if (bf.ui) d.documentElement.classList.add('bf-ui');
+    if (bf.ui && !bf.active) d.documentElement.classList.add('bf-soon');
     if (bf.active) d.documentElement.classList.add('bf-on');
     w.ChunkzBF = bf;
   })(window, document);
@@ -182,8 +198,13 @@
 
     /* ── Black Friday hero — visible only while html.bf-on (set in <head> before first paint) ── */
     #black-friday-hero{display:none}
-    html.bf-on #black-friday-hero{display:block}
-    html.bf-on #default-hero{display:none}
+    html.bf-ui #black-friday-hero{display:block}
+    html.bf-ui #default-hero{display:none}
+    /* Teaser (before 27 Nov): show the "starts" copy; once live, the sale copy */
+    .bf-when-soon{display:none}
+    html.bf-soon .bf-when-soon{display:inline}
+    html.bf-soon .bf-when-live{display:none}
+    .bf-count-label{font-size:12px;font-weight:800;letter-spacing:3px;text-transform:uppercase;color:#c9c9c9;margin-bottom:12px}
     html.bf-on #saleBanner{display:none!important} /* tiered BF pricing replaces any admin "% OFF" sale */
     .bf-hero{--bf-red:#961820;position:relative;overflow:hidden;isolation:isolate;background:#0A0A0A;color:#fff}
     .bf-hero::before{content:'';position:absolute;inset:0;z-index:1;opacity:.05;mix-blend-mode:overlay;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
@@ -645,16 +666,17 @@
   <div class="hero-bg hero-bg-2" aria-hidden="true"></div>
   <div class="bf-scrim" aria-hidden="true"></div>
   <div class="bf-inner">
-    <p class="bf-badge">Black Friday <span aria-hidden="true">&bull;</span> 5 Days Only</p>
+    <p class="bf-badge">Black Friday <span aria-hidden="true">&bull;</span> <span class="bf-when-live">5 Days Only</span><span class="bf-when-soon">Starts 27&nbsp;Nov</span></p>
     <h1 class="bf-headline" id="bfHeadline"><span class="bf-hl-line">Black Friday</span> <em class="bf-hl-slab">Sale</em></h1>
-    <p class="bf-sub">Exclusive markdowns across the store until Dec&nbsp;2.</p>
-    <div class="bf-countdown" role="timer" aria-label="Time left in the Black Friday sale">
+    <p class="bf-sub"><span class="bf-when-live">Exclusive markdowns across the store until Dec&nbsp;2.</span><span class="bf-when-soon">Up to 20% off across the store, 27&nbsp;Nov to 2&nbsp;Dec.</span></p>
+    <p class="bf-count-label"><span class="bf-when-live">Sale ends in</span><span class="bf-when-soon">Sale starts in</span></p>
+    <div class="bf-countdown" role="timer" aria-label="Black Friday countdown">
       <div class="bf-unit"><span class="bf-num" id="bfDays">00</span><span class="bf-label">Days</span></div>
       <div class="bf-unit"><span class="bf-num" id="bfHours">00</span><span class="bf-label">Hours</span></div>
       <div class="bf-unit"><span class="bf-num" id="bfMins">00</span><span class="bf-label">Mins</span></div>
       <div class="bf-unit"><span class="bf-num" id="bfSecs">00</span><span class="bf-label">Secs</span></div>
     </div>
-    <a href="#products" class="bf-cta" id="bfShopCta">Shop the Sale <span aria-hidden="true">&rarr;</span></a>
+    <a href="#products" class="bf-cta" id="bfShopCta"><span class="bf-when-live">Shop the Sale</span><span class="bf-when-soon">Shop Now</span> <span aria-hidden="true">&rarr;</span></a>
   </div>
 </section>
 <script>
@@ -677,10 +699,11 @@
     }
   }
 
+  // Teaser: counts down to the sale start; live: counts down to the end.
   function tick() {
-    var left = bf.end - Date.now();
+    var left = (bf.active ? bf.end : bf.start) - Date.now();
     render(left);
-    if (left <= 0) { timer = null; bf.sync(); return; }   // reached zero: revert hero + prices
+    if (left <= 0) { timer = null; schedule(); return; }   // reached zero: sale starts (prices on) or ends (revert)
     timer = setTimeout(tick, (left % 1000 || 1000) + 15);  // wake just after the next whole second
   }
 
@@ -689,8 +712,8 @@
     timer = null;
     bf.sync();
     var now = Date.now();
-    if (bf.active) return tick();
-    if (now < bf.start) timer = setTimeout(schedule, Math.min(bf.start - now, MAX_DELAY));
+    if (bf.ui) return tick();
+    if (now < bf.showFrom) timer = setTimeout(schedule, Math.min(bf.showFrom - now, MAX_DELAY));
   }
 
   // Background tabs throttle or freeze timers, so re-check the moment the tab is visible again.
@@ -2732,7 +2755,7 @@ window.addEventListener('resize', function() {
 /* Header turns white once the visible hero (default or Black Friday) has scrolled away */
 var _hdrEl = document.querySelector('header');
 function updateHeaderTheme() {
-  var hero = document.getElementById(ChunkzBF.active ? 'black-friday-hero' : 'default-hero');
+  var hero = document.getElementById(ChunkzBF.ui ? 'black-friday-hero' : 'default-hero');
   if (hero) _hdrEl.classList.toggle('scrolled', hero.getBoundingClientRect().bottom <= 0);
 }
 window.addEventListener('scroll', updateHeaderTheme, { passive: true });
