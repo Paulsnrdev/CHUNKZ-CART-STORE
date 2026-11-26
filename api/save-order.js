@@ -1,5 +1,9 @@
 'use strict';
+// POST /api/save-order                 — checkout fallback: saves the order if the browser's own Firestore write failed
+// POST /api/save-order?action=notify   — sends the merchant's WhatsApp order alert (token stays server-side)
 const { sendEmail } = require('./_lib/resend');
+const { guard }                       = require('./_lib/guard');
+const { sendOrderWhatsApp, STATUSES } = require('./_lib/whatsapp');
 
 const PROJECT_ID   = 'chunkz-store';
 const ADMIN_EMAIL  = process.env.ADMIN_EMAIL  || 'jibadepaul@gmail.com';
@@ -138,8 +142,29 @@ function buildAdminEmail(o) {
   };
 }
 
+/* ── WhatsApp alert ── */
+// Refs come from generateOrderRef() in index.html: CKZ-YYYYMMDD-NNNN
+const ORDER_REF = /^CKZ-\d{8}-\d{4}$/;
+async function notify(req, res) {
+  // One checkout sends at most two alerts (placed + paid). The limit is loose because many
+  // shoppers on the same mobile network can share one IP; it only stops floods.
+  if (guard(req, res, { name: 'order-notify', methods: 'POST', max: 60, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+  const { status, order } = req.body || {};
+  const items = order && order.items;
+  if (!STATUSES.has(status) || !order || !ORDER_REF.test(String(order.orderRef)) ||
+      !Array.isArray(items) || items.length === 0 || items.length > 50) {
+    return res.status(400).json({ error: 'Invalid notification' });
+  }
+  const result = await sendOrderWhatsApp(order, status);
+  return res.status(result.ok ? 200 : result.error === 'not_configured' ? 503 : 502).json(result);
+}
+
 /* ── Handler ── */
 module.exports = async (req, res) => {
+  if (String((req.query && req.query.action) || '') === 'notify') return notify(req, res);
+
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
