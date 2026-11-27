@@ -1965,17 +1965,20 @@ function openGallery(catKey) {
   if (!cat) return;
   activeGalleryCat = catKey;
 
-  const pr = getPrice(cat);
-  document.getElementById('galTitle').textContent = cat.title.toUpperCase();
-  document.getElementById('galSubtitle').textContent =
-    cat.subtitle + '  ·  ' + cat.images.length + ' design' + (cat.images.length !== 1 ? 's' : '');
-
-
   const modal = document.getElementById('galleryModal');
   modal.classList.add('open');
   modal.scrollTop = 0;
   document.body.style.overflow = 'hidden';
   var fab = document.querySelector('.chat-fab'); if (fab) fab.style.display = 'none';
+
+  renderGalleryContent(catKey);
+}
+
+function renderGalleryContent(catKey) {
+  const cat = catalog[catKey];
+  document.getElementById('galTitle').textContent = cat.title.toUpperCase();
+  document.getElementById('galSubtitle').textContent =
+    cat.subtitle + '  ·  ' + cat.images.length + ' design' + (cat.images.length !== 1 ? 's' : '');
 
   const grid = document.getElementById('galleryGrid');
   grid.innerHTML = '';
@@ -1985,6 +1988,56 @@ function openGallery(catKey) {
   } else {
     appendGalleryItems(catKey, 0, cat.images.length);
   }
+}
+
+/* The page first shows the built-in product list, then swaps in the live catalog from
+   Firestore. Product cards, the product view and the size picker point at products by
+   position, which can change in that swap — so anything open is re-pointed to the same
+   product (matched by its image), or closed if that product is gone. Otherwise a tap
+   right after the swap could open or add a different item. */
+function indexBySrc(catKey, src) {
+  var c = catalog[catKey];
+  if (!c || !src) return -1;
+  for (var j = 0; j < (c.images || []).length; j++) if (imgSrc(c.images[j]) === src) return j;
+  return -1;
+}
+function snapshotOpenViews() {
+  var snap = { gallery: null, lightboxSrc: null, picker: null };
+  var cat = catalog[activeGalleryCat];
+  if (document.getElementById('galleryModal').classList.contains('open')) snap.gallery = activeGalleryCat;
+  if (document.getElementById('pvOverlay').classList.contains('open') && cat && cat.images[activeLightboxIndex]) {
+    snap.lightboxSrc = imgSrc(cat.images[activeLightboxIndex]);
+  }
+  if (_szPending) {
+    var pc = catalog[_szPending.catKey], hasIdx = _szPending.imgIndex !== undefined && _szPending.imgIndex !== null;
+    snap.picker = { catKey: _szPending.catKey, hasIdx: hasIdx,
+                    src: hasIdx && pc && pc.images[_szPending.imgIndex] ? imgSrc(pc.images[_szPending.imgIndex]) : null };
+  }
+  return snap;
+}
+function restoreOpenViews(snap) {
+  var gone = false;
+  if (snap.picker && _szPending) {
+    var pi = snap.picker.hasIdx ? indexBySrc(snap.picker.catKey, snap.picker.src) : null;
+    if (!catalog[snap.picker.catKey] || pi === -1) { closeSizePicker(); gone = true; }
+    else _szPending.imgIndex = pi;
+  }
+  if (snap.gallery) {
+    if (!catalog[snap.gallery]) {
+      closeLightbox(); closeGallery(); gone = true;
+    } else {
+      var modal = document.getElementById('galleryModal'), top = modal.scrollTop;
+      activeGalleryCat = snap.gallery;
+      renderGalleryContent(snap.gallery);
+      modal.scrollTop = top;
+    }
+  }
+  if (snap.lightboxSrc && document.getElementById('pvOverlay').classList.contains('open')) {
+    var li = indexBySrc(activeGalleryCat, snap.lightboxSrc);
+    if (li < 0) { closeLightbox(); gone = true; }
+    else { activeLightboxIndex = li; updateLightboxImage(); }
+  }
+  if (gone) showToast('The shop just updated — please pick that item again');
 }
 
 function closeGallery() {
@@ -3084,6 +3137,7 @@ maybeOpenNewArrivalsRoute();
 if (FIREBASE_READY) {
   firebase.firestore().collection('catalog').orderBy('order').get().then(function(snap) {
     if (!snap.empty) {
+      var openViews = snapshotOpenViews();
       Object.keys(catalog).forEach(function(k) { delete catalog[k]; });
       snap.forEach(function(doc) {
       var data = doc.data();
@@ -3093,6 +3147,7 @@ if (FIREBASE_READY) {
       buildNewArrivalsCatalog();
       renderCategories();
       maybeOpenNewArrivalsRoute();
+      restoreOpenViews(openViews);
     }
   }).catch(function() {});
 }
