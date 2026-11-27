@@ -473,7 +473,7 @@
     .toast.show{transform:translateX(-50%) translateY(0);visibility:visible}
 
     /* ── Size Picker ── */
-    .sz-overlay{display:none;position:fixed;inset:0;z-index:350;background:rgba(0,0,0,.5)}
+    .sz-overlay{display:none;position:fixed;inset:0;z-index:355;background:rgba(0,0,0,.5)}
     .sz-overlay.on{display:block}
     .sz-sheet{position:fixed;left:0;right:0;bottom:0;z-index:360;background:#fff;border-radius:20px 20px 0 0;padding:8px 20px 32px;transform:translateY(110%);visibility:hidden;transition:transform .3s cubic-bezier(.32,.72,0,1),visibility 0s linear .3s;box-shadow:0 -6px 40px rgba(0,0,0,.18)}
     .sz-sheet.on{transform:translateY(0);visibility:visible;transition:transform .3s cubic-bezier(.32,.72,0,1),visibility 0s linear 0s}
@@ -2041,6 +2041,7 @@ function restoreOpenViews(snap) {
 }
 
 function closeGallery() {
+  if (document.getElementById('szSheet').classList.contains('on')) closeSizePicker(); // never leave it behind
   document.getElementById('galleryModal').classList.remove('open');
   document.body.style.overflow = '';
   var fab = document.querySelector('.chat-fab'); if (fab) fab.style.display = '';
@@ -2150,6 +2151,7 @@ function pvAddToCart() {
 document.addEventListener('keydown', function(e) {
   const pv = document.getElementById('pvOverlay');
   if (e.key === 'Escape' && document.getElementById('cartDrawer').classList.contains('open')) { closeDrawer(); return; }
+  if (e.key === 'Escape' && document.getElementById('szSheet').classList.contains('on')) { closeSizePicker(); return; }
   if (pv.classList.contains('open')) {
     if (e.key === 'ArrowLeft')  navigateLightbox(-1);
     if (e.key === 'ArrowRight') navigateLightbox(1);
@@ -2245,9 +2247,11 @@ function addToCart(catKey, imgIndex) {
 function closeSizePicker() {
   document.getElementById('szOverlay').classList.remove('on');
   document.getElementById('szSheet').classList.remove('on');
-  document.body.style.overflow = '';
   _szPending  = null;
   _szSelected = null;
+  // the collection page keeps the page locked and the chat button hidden while it's open
+  if (document.getElementById('galleryModal').classList.contains('open')) return;
+  document.body.style.overflow = '';
   var fab = document.querySelector('.chat-fab'); if (fab) fab.style.display = '';
 }
 
