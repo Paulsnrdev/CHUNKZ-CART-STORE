@@ -22,16 +22,45 @@ function primaryItem(items) {
   return (Array.isArray(items) && items.length > 0 && items[0]) || {};
 }
 
+// ── Gmail app dark mode ───────────────────────────────────────────────────────
+// In dark mode the Gmail app (iOS especially) flips the lightness of every colour
+// in an email, so the #a10606 header/buttons turn peach and white text turns
+// black. Two guards, both no-ops everywhere else:
+//  1. lockBg(): repeat the colour as a background-image gradient. Gmail never
+//     recolours background images, so the brand red survives.
+//  2. keepWhite(): the CSS blend-mode trick below (`u + .body` only matches
+//     inside Gmail) flips Gmail's black text back to white. White text only:
+//     coloured text or emoji inside it would come out in the wrong colour.
+const ACCENT = '#a10606';
+
+const GMAIL_DARK_CSS = `
+u + .body .gbs { background:#000000; mix-blend-mode:screen; }
+u + .body .gbd { background:#000000; mix-blend-mode:difference; }`;
+
+function lockBg(color) {
+  return `background-color:${color};background-image:linear-gradient(${color},${color});`;
+}
+
+function keepWhite(html, inline) {
+  const d = inline ? ' style="display:inline-block;"' : '';
+  const tag = inline ? 'span' : 'div';
+  return `<${tag} class="gbs"${d}><${tag} class="gbd"${d}>${html}</${tag}></${tag}>`;
+}
+
 function ctaButton(label, url, bgColor) {
-  const bg = bgColor || '#a10606';
+  const bg = bgColor || ACCENT;
   const textColor = bgColor ? '#aaaaaa' : '#ffffff';
+  // Only the white-on-red variant is locked: a locked dark button would keep its
+  // dark fill while Gmail darkens the grey label, making it unreadable.
+  const tdStyle = bgColor ? 'border:1px solid #333333;' : lockBg(bg);
+  const text = bgColor ? label : keepWhite(label);
   return `
 <tr>
   <td align="center" style="padding:10px 32px 0;">
     <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="width:100%;max-width:496px;">
       <tr>
-        <td align="center" bgcolor="${bg}" style="border-radius:6px;${bgColor ? 'border:1px solid #333333;' : ''}">
-          <a href="${url}" target="_blank" style="display:block;padding:15px 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${textColor};text-decoration:none;">${label}</a>
+        <td align="center" bgcolor="${bg}" style="${tdStyle}border-radius:6px;">
+          <a href="${url}" target="_blank" style="display:block;padding:15px 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${textColor};text-decoration:none;">${text}</a>
         </td>
       </tr>
     </table>
@@ -54,7 +83,7 @@ function emailWrapper({ preheader, token, bodyRows }) {
 * { -ms-text-size-adjust:100%; -webkit-text-size-adjust:100%; }
 body { margin:0; padding:0; background-color:#0a0a0a; word-break:break-word; }
 table, td { mso-table-lspace:0; mso-table-rspace:0; border-collapse:collapse; }
-a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!important; }
+a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!important; }${GMAIL_DARK_CSS}
 @media only screen and (max-width:600px) {
   .ew { padding:0!important; }
   .ec { border-radius:0!important; }
@@ -62,7 +91,7 @@ a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!import
 }
 </style>
 </head>
-<body style="margin:0;padding:0;background-color:#0a0a0a;">
+<body class="body" style="margin:0;padding:0;background-color:#0a0a0a;">
 <div style="display:none;max-height:0;overflow:hidden;font-size:1px;color:#0a0a0a;">${escHtml(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="background-color:#0a0a0a;">
   <tr>
@@ -71,8 +100,8 @@ a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!import
 
         <!-- brand header -->
         <tr>
-          <td bgcolor="#a10606" style="border-radius:10px 10px 0 0;padding:18px 32px;text-align:center;">
-            <span style="font-family:'Segoe UI',Arial,sans-serif;font-size:22px;font-weight:900;letter-spacing:7px;color:#ffffff;text-transform:uppercase;">CHUNKZ</span>
+          <td bgcolor="${ACCENT}" style="${lockBg(ACCENT)}border-radius:10px 10px 0 0;padding:18px 32px;text-align:center;">
+            ${keepWhite(`<span style="font-family:'Segoe UI',Arial,sans-serif;font-size:22px;font-weight:900;letter-spacing:7px;color:#ffffff;text-transform:uppercase;">CHUNKZ</span>`)}
           </td>
         </tr>
 
@@ -213,8 +242,8 @@ function buildDay3({ token, customerName, items, colourPreference }) {
         <td width="49%" align="center">
           <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="width:100%;">
             <tr>
-              <td align="center" bgcolor="#a10606" style="border-radius:6px;">
-                <a href="${positiveUrl}" target="_blank" style="display:block;padding:14px 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:1.5px;color:#ffffff;text-decoration:none;text-align:center;">LOVING IT &#x1F525;</a>
+              <td align="center" bgcolor="${ACCENT}" style="${lockBg(ACCENT)}border-radius:6px;">
+                <a href="${positiveUrl}" target="_blank" style="display:block;padding:14px 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:1.5px;color:#ffffff;text-decoration:none;text-align:center;">${keepWhite('LOVING IT', true)} &#x1F525;</a>
               </td>
             </tr>
           </table>
@@ -370,7 +399,7 @@ function transactionalWrapper({ preheader, bodyRows }) {
 * { -ms-text-size-adjust:100%; -webkit-text-size-adjust:100%; }
 body { margin:0; padding:0; background-color:#0a0a0a; word-break:break-word; }
 table, td { mso-table-lspace:0; mso-table-rspace:0; border-collapse:collapse; }
-a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!important; }
+a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!important; }${GMAIL_DARK_CSS}
 @media only screen and (max-width:600px) {
   .ew { padding:0!important; }
   .ec { border-radius:0!important; }
@@ -378,7 +407,7 @@ a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!import
 }
 </style>
 </head>
-<body style="margin:0;padding:0;background-color:#0a0a0a;">
+<body class="body" style="margin:0;padding:0;background-color:#0a0a0a;">
 <div style="display:none;max-height:0;overflow:hidden;font-size:1px;color:#0a0a0a;">${escHtml(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="background-color:#0a0a0a;">
   <tr>
@@ -387,8 +416,8 @@ a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!import
 
         <!-- brand header -->
         <tr>
-          <td bgcolor="#a10606" style="border-radius:10px 10px 0 0;padding:18px 32px;text-align:center;">
-            <span style="font-family:'Segoe UI',Arial,sans-serif;font-size:22px;font-weight:900;letter-spacing:7px;color:#ffffff;text-transform:uppercase;">CHUNKZ</span>
+          <td bgcolor="${ACCENT}" style="${lockBg(ACCENT)}border-radius:10px 10px 0 0;padding:18px 32px;text-align:center;">
+            ${keepWhite(`<span style="font-family:'Segoe UI',Arial,sans-serif;font-size:22px;font-weight:900;letter-spacing:7px;color:#ffffff;text-transform:uppercase;">CHUNKZ</span>`)}
           </td>
         </tr>
 
