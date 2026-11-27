@@ -2627,7 +2627,6 @@ async function submitOrder(e) {
       if (payMethod === 'moniepoint') {
         proceedMoniepointTransfer();
       } else {
-        sendWhatsAppNotification(pendingOrder, 'pending');
         proceedToPayment();
       }
     } else {
@@ -2676,16 +2675,20 @@ function postOrderApi(action, body) {
 }
 
 async function proceedToPayment() {
-  // Charge the server's price. If the quote can't be fetched, the browser's total is used and
-  // the payment is still checked against the server's price afterwards (verify).
+  // Save the order now (awaiting payment, priced by the server) so it shows on the admin
+  // dashboard even if the customer never pays, and charge the server's price. If the server
+  // can't be reached, the browser's total is used and verify still checks the payment.
   if (pendingOrder) {
+    var placed = null;
     try {
-      var q = await postOrderApi('quote', { cart: serverCart(pendingOrder) });
-      if (q && q.ok && typeof q.total === 'number' && q.currency === pendingOrder.currency) {
-        checkoutAmount     = q.total;
-        pendingOrder.total = q.total;
-      }
-    } catch (e) { /* keep the browser total */ }
+      placed = await postOrderApi('place', { method: 'paystack', orderRef: pendingOrder.orderRef, customer: serverCustomer(pendingOrder), cart: serverCart(pendingOrder) });
+    } catch (e) { placed = null; }
+    if (placed && placed.ok && typeof placed.total === 'number' && placed.currency === pendingOrder.currency) {
+      checkoutAmount     = placed.total;
+      pendingOrder.total = placed.total;
+    } else {
+      sendWhatsAppNotification(pendingOrder, 'pending');
+    }
   }
   var handler = PaystackPop.setup({
     key:      'pk_live_c4343f7bc190cf95b22f528090eb4d2862c07bae',

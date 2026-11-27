@@ -229,12 +229,16 @@ async function quote(req, res) {
   });
 }
 
-// POST ?action=place — Moniepoint transfer order: saved with the server's total, which is
-// the amount the customer is told to transfer.
+// POST ?action=place — saves the order as awaiting payment the moment the customer clicks
+// Place Order, priced by the server, so it shows on the admin dashboard straight away.
+//   method 'moniepoint' (default): the server's total is the amount the customer transfers.
+//   method 'paystack': the server's total is what the Paystack popup charges; verify()
+//                      later flips this same order to confirmed once Paystack has the money.
 async function place(req, res) {
-  if (guard(req, res, { name: 'order-place', methods: 'POST', max: 20, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
+  if (guard(req, res, { name: 'order-place', methods: 'POST', max: 60, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const { orderRef, customer, cart } = req.body || {};
+  const isPaystack = (req.body || {}).method === 'paystack';
   if (!ORDER_REF.test(String(orderRef))) return res.status(400).json({ ok: false, error: 'bad_ref' });
 
   const docRef = orders().doc(orderRef);
@@ -247,11 +251,11 @@ async function place(req, res) {
   if (!priced.ok) return priceError(res, priced);
 
   const doc = orderDoc(orderRef, priced, customer, {
-    orderStatus: 'awaiting_payment', paymentMethod: 'moniepoint',
-    payment: { check: 'awaiting_transfer', expectedTotal: priced.total, expectedCurrency: priced.currency },
+    orderStatus: 'awaiting_payment', paymentMethod: isPaystack ? 'paystack' : 'moniepoint',
+    payment: { check: isPaystack ? 'awaiting_paystack' : 'awaiting_transfer', expectedTotal: priced.total, expectedCurrency: priced.currency },
   });
   await docRef.set(doc);
-  await sendOrderWhatsApp(alertOrder(doc), 'moniepoint').catch(() => {});
+  await sendOrderWhatsApp(alertOrder(doc), isPaystack ? 'pending' : 'moniepoint').catch(() => {});
   return res.status(200).json({ ok: true, total: priced.total, currency: priced.currency });
 }
 
@@ -277,7 +281,7 @@ async function paystackVerify(reference) {
 // POST ?action=verify — called after the Paystack popup reports success. Checks with
 // Paystack how much was actually paid and compares it with the server's own price.
 async function verify(req, res) {
-  if (guard(req, res, { name: 'order-verify', methods: 'POST', max: 20, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
+  if (guard(req, res, { name: 'order-verify', methods: 'POST', max: 60, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const { orderRef, customer, cart } = req.body || {};
   if (!ORDER_REF.test(String(orderRef))) return res.status(400).json({ ok: false, error: 'bad_ref' });
@@ -286,9 +290,11 @@ async function verify(req, res) {
   const existing = await docRef.get();
   if (existing.exists) {
     const e = existing.data();
-    // Already checked (a retry, or the same reference reused): never overwrite it.
+    // Already checked (a retry, or the same reference reused), or a Moniepoint order:
+    // never overwrite it. Placed-but-unpaid Paystack orders and old browser-saved ones go on.
     const check = e.payment && e.payment.check;
-    if (e.orderStatus !== 'awaiting_payment' || (check && check !== 'unverified')) {
+    if (e.orderStatus !== 'awaiting_payment' || e.paymentMethod === 'moniepoint' ||
+        (check && check !== 'unverified' && check !== 'awaiting_paystack')) {
       return res.status(200).json({ ok: true, status: e.orderStatus, check: e.payment && e.payment.check, total: e.total, currency: e.currency });
     }
   }
@@ -324,6 +330,7 @@ async function verify(req, res) {
   let doc;
   if (priced.ok) {
     doc = orderDoc(orderRef, priced, customer, { orderStatus: status, paymentMethod: 'paystack', payment });
+    if (existing.exists && existing.data().timestamp) doc.timestamp = existing.data().timestamp; // keep the order time
   } else {
     // Couldn't price it: keep what the browser sent, clearly marked, for a manual check.
     const c = cart || {};
