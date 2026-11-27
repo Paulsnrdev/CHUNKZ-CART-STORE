@@ -1,0 +1,203 @@
+'use strict';
+
+// Server-side order pricing. The browser's prices are never trusted: the browser says
+// WHAT is in the cart (product, size, qty, delivery zone, promo code, currency) and this
+// module works out what it costs from the Firestore catalog.
+//
+// These rules mirror the storefront (index.html) exactly. If you change a pricing rule
+// there (Black Friday tiers, XXL surcharge, delivery fees, sale discount), change it
+// here too, or real payments will be flagged as underpaid.
+
+const { db } = require('./firebase-admin');
+
+const CURRENCIES = { NGN: 'NG', USD: 'US', GBP: 'GB', CAD: 'CA' };     // currency -> catalog price key
+const RATES      = { NGN: 1, USD: 1375, GBP: 1820, CAD: 975 };          // index.html PROMO_RATES
+const IMG_RATES  = { USD: 1375, GBP: 1820, CAD: 970 };                  // index.html imgPrices() fallbacks
+const XXL_SURCHARGE = { NGN: 1500, GBP: 2, USD: 2.5, CAD: 3 };
+
+// Black Friday window — same instants as ChunkzBF in index.html.
+const BF_START    = Date.parse('2026-11-27T00:00:00+01:00');
+const BF_END      = Date.parse('2026-12-02T23:59:59+01:00');
+const BF_TIER_NGN = 25000;
+
+// Delivery zones — keys are the <select id="cZone"> values in index.html. Fees in NGN.
+const ZONES = {
+  pickup:        { label: 'Self Pickup',           fee: 0 },
+  ibadan:        { label: 'Within Ibadan',         fee: 2000 },
+  lagos:         { label: 'Lagos State',           fee: 4000 },
+  southwest:     { label: 'South West',            fee: 4500 },
+  other:         { label: 'Other Nigerian States', fee: null },  // negotiated later
+  international: { label: 'International',         fee: null },  // quoted later
+};
+
+/* ── Catalog lookup (cached briefly per warm instance) ── */
+let catalogCache = null, catalogAt = 0;
+async function loadCatalog() {
+  if (catalogCache && Date.now() - catalogAt < 60 * 1000) return catalogCache;
+  const cat = {};
+  (await db.collection('catalog').get()).forEach(d => { cat[d.id] = d.data(); });
+  catalogCache = cat; catalogAt = Date.now();
+  return cat;
+}
+
+async function loadSiteDiscount() {
+  try {
+    const snap = await db.collection('settings').doc('siteConfig').get();
+    const d = snap.exists ? snap.data() : null;
+    if (!d || !d.discountActive || !(d.discountPercent > 0)) return null;
+    return { percent: Number(d.discountPercent), expiry: d.discountExpiry ? new Date(d.discountExpiry).getTime() : null };
+  } catch (e) {
+    console.error('[pricing] siteConfig read failed', e.message);
+    return null;
+  }
+}
+
+// index.html imgPrices(): an image may carry its own prices, else the category's.
+function entryPrices(cat, entry) {
+  if (!entry || typeof entry === 'string') return cat ? cat.prices : null;
+  if (entry.prices) return entry.prices;
+  if (entry.ngn === null || entry.ngn === 0) return null;
+  if (entry.ngn) {
+    const n = entry.ngn;
+    return {
+      NG: { amount: n,                                     currency: 'NGN' },
+      US: { amount: entry.usd || Math.round(n / IMG_RATES.USD), currency: 'USD' },
+      GB: { amount: entry.gbp || Math.round(n / IMG_RATES.GBP), currency: 'GBP' },
+      CA: { amount: entry.cad || Math.round(n / IMG_RATES.CAD), currency: 'CAD' },
+    };
+  }
+  return cat ? cat.prices : null;
+}
+
+// Finds the catalog product for a cart line. Lines from the New Arrivals gallery carry
+// pid "new-arrivals", so fall back to searching every category by image path.
+function findProduct(catalog, pid, src) {
+  const cat = catalog[pid];
+  if (cat) {
+    if (!src) return { cat, entry: null, title: cat.title };
+    const entry = (cat.images || []).find(e => (typeof e === 'string' ? e : e && e.src) === src);
+    if (entry) return { cat, entry, title: cat.title };
+  }
+  if (!src) return null;
+  for (const c of Object.values(catalog)) {
+    const entry = (c.images || []).find(e => (typeof e === 'string' ? e : e && e.src) === src);
+    if (entry) return { cat: c, entry, title: c.title };
+  }
+  return null;
+}
+
+function cleanImageName(path) {
+  return String(path).split('/').pop()
+    .replace(/\.[^.]+$/, '').replace(/[_()\-]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+
+/* ── Which sale applies at time `t` ── */
+function saleModeAt(t, siteDiscount) {
+  if (t >= BF_START && t < BF_END) return { kind: 'bf' };
+  if (siteDiscount && (!siteDiscount.expiry || t < siteDiscount.expiry)) return { kind: 'site', percent: siteDiscount.percent };
+  return { kind: 'none' };
+}
+
+function unitPrice(base, ngnRef, mode) {
+  if (mode.kind === 'bf')   return Math.round(base * (ngnRef >= BF_TIER_NGN ? 0.80 : 0.83));
+  if (mode.kind === 'site') return Math.round(base * (1 - mode.percent / 100));
+  return base;
+}
+
+/* ── Promo code (same checks as /api/promo?action=validate; % codes only, like the storefront) ── */
+async function promoPercent(code, subtotalNGN, { lenient, now }) {
+  if (!code) return { pct: 0, code: null };
+  const normalised = String(code).trim().toUpperCase().slice(0, 60);
+  if (!normalised || normalised.includes('/')) return { pct: 0, code: null };
+  const snap = await db.collection('promoCodes').doc(normalised).get();
+  if (!snap.exists) return { pct: 0, code: null };
+  const p = snap.data();
+  const grace = lenient ? 2 * 3600 * 1000 : 0;  // a code that expired mid-checkout still honoured
+  if (p.active === false) return { pct: 0, code: null };
+  if (p.startsAt && new Date(p.startsAt).getTime() > now) return { pct: 0, code: null };
+  if (new Date(p.expiresAt).getTime() + grace < now) return { pct: 0, code: null };
+  if (!lenient) {   // at payment time the code may have just hit its limit from this very order
+    if (p.usageLimit && (p.usedCount || 0) >= p.usageLimit) return { pct: 0, code: null };
+    if (!p.usageLimit && p.redeemed) return { pct: 0, code: null };
+  }
+  if (p.minimumOrderNGN && subtotalNGN < p.minimumOrderNGN) return { pct: 0, code: null };
+  return { pct: Number(p.discountPct) || 0, code: normalised };
+}
+
+/**
+ * Prices an order from the catalog.
+ * @param {object} input  { currency, zone, promoCode, items: [{ pid, src, size, qty }] }
+ * @param {object} [opts] { lenient: also accept the cheaper of the prices in force now and
+ *                          2 hours ago (a sale that ended while the shopper was paying) }
+ * @returns {Promise<{ok:true, ...}|{ok:false, error:string}>}
+ */
+async function priceOrder(input, opts = {}) {
+  const currency = String((input && input.currency) || '').toUpperCase();
+  if (!CURRENCIES[currency]) return { ok: false, error: 'bad_currency' };
+  const zoneKey = String((input && input.zone) || '');
+  const zone = ZONES[zoneKey];
+  if (!zone) return { ok: false, error: 'bad_zone' };
+  const rawItems = input && input.items;
+  if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 50) return { ok: false, error: 'bad_items' };
+
+  const [catalog, siteDiscount] = await Promise.all([loadCatalog(), loadSiteDiscount()]);
+  const now = Date.now();
+  const modes = [saleModeAt(now, siteDiscount)];
+  if (opts.lenient) modes.push(saleModeAt(now - 2 * 3600 * 1000, siteDiscount));
+
+  const lines = [];
+  for (const raw of rawItems) {
+    const qty  = parseInt(raw && raw.qty, 10);
+    const size = String((raw && raw.size) || '').slice(0, 20);
+    const pid  = String((raw && raw.pid) || '').slice(0, 100);
+    const src  = raw && raw.src ? String(raw.src).slice(0, 500) : null;
+    if (!(qty >= 1 && qty <= 100)) return { ok: false, error: 'bad_qty' };
+    const found = findProduct(catalog, pid, src);
+    const prices = found && entryPrices(found.cat, found.entry);
+    const p = prices && prices[CURRENCIES[currency]];
+    if (!p || p.currency && p.currency !== currency || !(Number(p.amount) > 0)) {
+      return { ok: false, error: 'unknown_item', item: src || pid };
+    }
+    const base = Number(p.amount);
+    const ng = prices.NG;
+    const ngnRef = ng ? Number(ng.amount) : Math.round(base * RATES[currency]);
+    const surcharge = size === 'XXL' ? XXL_SURCHARGE[currency] : 0;
+    // cheapest legitimate price across the sale modes considered
+    const unit = Math.min(...modes.map(m => unitPrice(base, ngnRef, m))) + surcharge;
+    const entry = found.entry;
+    const design = entry && typeof entry === 'object' && entry.name ? entry.name : (src ? cleanImageName(src) : '');
+    lines.push({
+      name: design ? found.title + ' — ' + design : found.title,
+      collection: pid, src, size, qty, price: unit, currency,
+    });
+  }
+
+  const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  const deliveryFeeNGN = zone.fee || 0;
+  const deliveryFee = currency === 'NGN' ? deliveryFeeNGN : Math.round(deliveryFeeNGN / RATES[currency]);
+  const promo = await promoPercent(input.promoCode, subtotal * RATES[currency], { lenient: !!opts.lenient, now });
+  const promoDiscount = Math.round(subtotal * promo.pct / 100);
+  const total = Math.max(0, subtotal + deliveryFee - promoDiscount);
+
+  return {
+    ok: true,
+    currency,
+    items: lines,
+    subtotal,
+    deliveryZone: zone.label,
+    deliveryZoneKey: zoneKey,
+    deliveryFee,
+    deliveryFeeNGN,
+    deliveryTbd: zone.fee === null,
+    promoCode: promo.code,
+    promoPct: promo.pct,
+    promoDiscount,
+    promoDiscountNGN: Math.round(promoDiscount * RATES[currency]),
+    total,
+    totalNGN: Math.round(total * RATES[currency]),
+    salePricing: modes[0].kind === 'bf' ? 'Black Friday' : modes[0].kind === 'site' ? 'Sale ' + modes[0].percent + '%' : '',
+  };
+}
+
+module.exports = { priceOrder, ZONES, RATES, _test: { entryPrices, findProduct, saleModeAt, unitPrice } };

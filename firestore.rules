@@ -2,49 +2,46 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ── Existing collections ──────────────────────────────────────────────────
-    // DO NOT change these — checkout and track-order depend on them.
+    // Based on the rules live in Firebase as of 2026-11-26 (which had drifted from this file).
+    // Paste this whole file into Firebase console → Firestore → Rules → Publish.
+    //
+    // Only the shop admin's login counts as admin. Keep this list in step with
+    // ADMIN_EMAILS in api/_lib/admin-auth.js.
+    function isAdmin() {
+      return request.auth != null
+          && request.auth.token.email in ['brodahsegunofib@gmail.com'];
+    }
+
+    // The server (Vercel functions, Firebase Admin SDK) bypasses these rules entirely,
+    // so promo checks, follow-ups, the cron job and the save-order fallback are unaffected.
 
     match /orders/{orderId} {
-      allow create: if true;                        // checkout creates orders client-side
-      allow get:    if true;                        // track-order reads a single order
-      allow list, update, delete: if request.auth != null;
+      // Checkout may only create an order as unpaid. Only the server (verify, after asking
+      // Paystack what was paid) can mark one confirmed; it uses the Admin SDK, which skips these rules.
+      allow create: if request.resource.data.orderStatus == 'awaiting_payment';
+      allow get:    if true;            // track-order looks up one order by its ref
+      allow list, update, delete: if isAdmin();
+      // Was "allow read: if true", and read includes list: anyone could download
+      // every order with customer names, phones, emails and addresses.
     }
 
-    match /catalog/{docId} {
-      allow read:  if true;                         // storefront reads catalogue
-      allow write: if request.auth != null;
+    match /catalog/{document=**} {
+      allow read:  if true;             // storefront
+      allow write: if isAdmin();        // was: any signed-in account
     }
 
-    match /settings/{docId} {
-      allow read:  if true;
-      allow write: if request.auth != null;
+    match /settings/{document=**} {
+      allow read:  if true;             // storefront (siteConfig, sale settings)
+      allow write: if isAdmin();        // was: any signed-in account
     }
 
-    // ── Follow-up system ─────────────────────────────────────────────────────
-    // All customer-facing reads/writes go through server-side Vercel functions
-    // using the Firebase Admin SDK (which bypasses these rules entirely).
-    // These rules grant the admin dashboard client-side access via Firebase Auth,
-    // and deny all anonymous / unauthenticated browser access.
+    match /followUps/{docId}  { allow read, write: if isAdmin(); }
+    match /reviews/{docId}    { allow read, write: if isAdmin(); }
+    match /promoCodes/{docId} { allow read, write: if isAdmin(); }   // was: any signed-in account could mint codes
+    match /events/{docId}     { allow read, write: if isAdmin(); }
+    match /products/{docId}   { allow read, write: if isAdmin(); }
 
-    match /followUps/{docId} {
-      allow read, write: if request.auth != null;
-    }
-
-    match /products/{docId} {
-      allow read, write: if request.auth != null;
-    }
-
-    match /reviews/{docId} {
-      allow read, write: if request.auth != null;
-    }
-
-    match /promoCodes/{docId} {
-      allow read, write: if request.auth != null;
-    }
-
-    match /events/{docId} {
-      allow read, write: if request.auth != null;
-    }
+    // rateLimits is used only by the server's promo limiter. It was open to everyone,
+    // which let anyone reset their own counter. No rule = no browser access.
   }
 }

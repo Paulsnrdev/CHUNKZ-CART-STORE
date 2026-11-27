@@ -1183,8 +1183,8 @@ function sendWhatsAppNotification(o, status) {
 async function saveOrderToFirestore(name, email, phone, address, colour, desc, orderCart, total, currency, deliveryZone, deliveryFeeNGN, orderRef, paymentMethod) {
   const rates       = { NGN: 1, USD: 1375, GBP: 1820, CAD: 970 };
   const method      = paymentMethod || 'paystack';
-  const isPending   = method === 'moniepoint' || method === 'paystack_pending';
-  const status      = isPending ? 'awaiting_payment' : 'confirmed';
+  // A browser can never mark an order paid (Firestore rules refuse it); the server's verify step does.
+  const status      = 'awaiting_payment';
   const storedMethod = method === 'paystack_pending' ? 'paystack' : method;
   const orderData = {
     orderRef:         orderRef,
@@ -2621,7 +2621,7 @@ async function submitOrder(e) {
       customer         = { name, email, phone, address };
       checkoutAmount   = finalTotal;
       checkoutCurrency = currCode;
-      pendingOrder     = { name, email, phone, address, colour, desc, items: cart.slice(), total: finalTotal, currency: currCode, deliveryZone: zoneData.label, deliveryFeeNGN: zoneData.fee || 0, orderRef: orderRef, promoCode: appliedPromo ? appliedPromo.code : null };
+      pendingOrder     = { name, email, phone, address, colour, desc, items: cart.slice(), total: finalTotal, currency: currCode, deliveryZone: zoneData.label, zone: zone, deliveryFeeNGN: zoneData.fee || 0, orderRef: orderRef, promoCode: appliedPromo ? appliedPromo.code : null };
 
       document.getElementById('payRetryMsg').style.display = 'none';
       if (payMethod === 'moniepoint') {
@@ -2652,7 +2652,41 @@ function showErr(msg) {
 /* ═══════════════════════════════════════════════════
    PAYSTACK PAYMENT
 ═══════════════════════════════════════════════════ */
-function proceedToPayment() {
+/* The server prices every order (api/_lib/pricing.js). The browser only says what is in
+   the cart; prices sent from here are never trusted. */
+function serverCart(o) {
+  return {
+    currency:  o.currency,
+    zone:      o.zone,
+    promoCode: o.promoCode || null,
+    items: o.items.map(function(i) {
+      return { pid: i.pid, src: i.src || null, size: i.size || '', qty: i.qty, name: i.name };
+    })
+  };
+}
+function serverCustomer(o) {
+  return { name: o.name, email: o.email, phone: o.phone, address: o.address, colour: o.colour, desc: o.desc };
+}
+function postOrderApi(action, body) {
+  return fetch('/api/save-order?action=' + action, {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(body)
+  }).then(function(r) { return r.json().catch(function() { return {}; }); });
+}
+
+async function proceedToPayment() {
+  // Charge the server's price. If the quote can't be fetched, the browser's total is used and
+  // the payment is still checked against the server's price afterwards (verify).
+  if (pendingOrder) {
+    try {
+      var q = await postOrderApi('quote', { cart: serverCart(pendingOrder) });
+      if (q && q.ok && typeof q.total === 'number' && q.currency === pendingOrder.currency) {
+        checkoutAmount     = q.total;
+        pendingOrder.total = q.total;
+      }
+    } catch (e) { /* keep the browser total */ }
+  }
   var handler = PaystackPop.setup({
     key:      'pk_live_c4343f7bc190cf95b22f528090eb4d2862c07bae',
     email:    customer.email || 'customer@chunkz.com',
@@ -2667,27 +2701,30 @@ function proceedToPayment() {
       ]
     },
     callback: function(response) {
-      var confirmedRef = null;
-      if (pendingOrder) {
-        var o = pendingOrder;
-        confirmedRef = o.orderRef;
-        saveOrderToFirestore(o.name, o.email, o.phone, o.address, o.colour, o.desc, o.items, o.total, o.currency, o.deliveryZone, o.deliveryFeeNGN, o.orderRef);
-        sendWhatsAppNotification(o, 'paid');
-        if (o.promoCode) redeemPromo(o.promoCode, o.orderRef, o.email);
-        pendingOrder = null;
-      }
-      cart = [];
-      saveCart();
-      refreshCartUI();
-      if (confirmedRef) {
-        document.getElementById('successOrderRef').textContent = confirmedRef;
-        document.getElementById('successRefBlock').style.display = 'block';
-        document.getElementById('successTrackLink').href = '/track-order?ref=' + confirmedRef;
-      }
-      document.getElementById('formState').style.display    = 'none';
-      document.getElementById('successState').style.display = 'block';
+      var o = pendingOrder;
+      pendingOrder = null;
+      if (!o) { showPaymentSuccess(null); return; }
+      // The server asks Paystack what was actually paid, checks it against its own price,
+      // saves the order and alerts the merchant. Only it can mark an order paid.
+      var msg = document.getElementById('payRetryMsg');
+      msg.className = 'pay-result'; msg.textContent = 'Confirming your payment…'; msg.style.display = 'block';
+      postOrderApi('verify', { orderRef: o.orderRef, customer: serverCustomer(o), cart: serverCart(o) })
+        .then(function(r) {
+          if (!r || !r.ok) throw new Error('verify failed');
+          msg.style.display = 'none';
+          if (o.promoCode && r.check === 'ok') redeemPromo(o.promoCode, o.orderRef, o.email);
+          showPaymentSuccess(o.orderRef, r.check === 'ok');
+        })
+        .catch(function() {
+          // Couldn't reach the server: keep the order (as awaiting payment) so nothing is lost.
+          msg.style.display = 'none';
+          saveOrderToFirestore(o.name, o.email, o.phone, o.address, o.colour, o.desc, o.items, o.total, o.currency, o.deliveryZone, o.deliveryFeeNGN, o.orderRef, 'paystack_pending');
+          sendWhatsAppNotification(o, 'paid');
+          showPaymentSuccess(o.orderRef, false);
+        });
     },
     onClose: function() {
+      if (!pendingOrder) return; // payment went through; the callback handles it
       var msg = document.getElementById('payRetryMsg');
       msg.className   = 'pay-result fail';
       msg.innerHTML   = '⚠️ Payment not completed — your cart is saved. Tap <strong>PLACE ORDER &amp; PAY</strong> when you\'re ready to try again.';
@@ -2697,17 +2734,51 @@ function proceedToPayment() {
   handler.openIframe();
 }
 
+function showPaymentSuccess(confirmedRef, verified) {
+  cart = [];
+  saveCart();
+  refreshCartUI();
+  if (confirmedRef) {
+    document.getElementById('successOrderRef').textContent = confirmedRef;
+    document.getElementById('successRefBlock').style.display = 'block';
+    document.getElementById('successTrackLink').href = '/track-order?ref=' + confirmedRef;
+  }
+  if (verified) {
+    document.getElementById('successIcon').textContent  = '🎉';
+    document.getElementById('successTitle').textContent = 'Payment Confirmed!';
+    document.getElementById('successSub').innerHTML     = 'Your order has been paid and sent to our team.<br>We\'ll get in touch with you shortly.';
+  } else {
+    // Paid in the popup, but the server couldn't confirm the amount yet: the merchant checks by hand.
+    document.getElementById('successIcon').textContent  = '⏳';
+    document.getElementById('successTitle').textContent = 'Order Received';
+    document.getElementById('successSub').innerHTML     = 'We\'re confirming your payment.<br>Our team will contact you shortly.';
+  }
+  document.getElementById('formState').style.display    = 'none';
+  document.getElementById('successState').style.display = 'block';
+}
+
 /* ═══════════════════════════════════════════════════
    MONIEPOINT DIRECT TRANSFER FLOW
 ═══════════════════════════════════════════════════ */
-function proceedMoniepointTransfer() {
+async function proceedMoniepointTransfer() {
   if (!pendingOrder) return;
   var o = pendingOrder;
-
-  saveOrderToFirestore(o.name, o.email, o.phone, o.address, o.colour, o.desc, o.items, o.total, o.currency, o.deliveryZone, o.deliveryFeeNGN, o.orderRef, 'moniepoint');
-  sendWhatsAppNotification(o, 'moniepoint');
-  if (o.promoCode) redeemPromo(o.promoCode, o.orderRef, o.email);
   pendingOrder = null;
+
+  // The server prices and saves the order; the amount shown to transfer is the server's.
+  var placed = null;
+  try {
+    placed = await postOrderApi('place', { orderRef: o.orderRef, customer: serverCustomer(o), cart: serverCart(o) });
+  } catch (e) { placed = null; }
+  if (placed && placed.ok && typeof placed.total === 'number') {
+    o.total = placed.total;
+    o.currency = placed.currency || o.currency;
+  } else {
+    // Server unreachable: save it from here (always as awaiting payment); the merchant checks the amount.
+    saveOrderToFirestore(o.name, o.email, o.phone, o.address, o.colour, o.desc, o.items, o.total, o.currency, o.deliveryZone, o.deliveryFeeNGN, o.orderRef, 'moniepoint');
+    sendWhatsAppNotification(o, 'moniepoint');
+  }
+  if (o.promoCode) redeemPromo(o.promoCode, o.orderRef, o.email);
   // Cart intentionally NOT cleared — Moniepoint is a manual transfer,
   // payment is unverified. Cart clears only on confirmed card payment.
 

@@ -4,6 +4,9 @@
 const { sendEmail } = require('./_lib/resend');
 const { guard }                       = require('./_lib/guard');
 const { sendOrderWhatsApp, STATUSES } = require('./_lib/whatsapp');
+// Loaded on first use, so the WhatsApp alert and fallback paths never depend on Firebase Admin.
+const priceOrder = (...a) => require('./_lib/pricing').priceOrder(...a);
+const orders     = () => require('./_lib/firebase-admin').db.collection('orders');
 
 const PROJECT_ID   = 'chunkz-store';
 const ADMIN_EMAIL  = process.env.ADMIN_EMAIL  || 'jibadepaul@gmail.com';
@@ -157,13 +160,206 @@ async function notify(req, res) {
       !Array.isArray(items) || items.length === 0 || items.length > 50) {
     return res.status(400).json({ error: 'Invalid notification' });
   }
-  const result = await sendOrderWhatsApp(order, status);
+  // A browser can't prove a payment. Real "paid" alerts are sent by verify() below.
+  const safeOrder = Object.assign({}, order, { paymentNote: '' });
+  const result = await sendOrderWhatsApp(safeOrder, status === 'paid' ? 'paid_unverified' : status);
   return res.status(result.ok ? 200 : result.error === 'not_configured' ? 503 : 502).json(result);
+}
+
+/* ═══════════════════════════════════════════════════
+   SERVER-PRICED CHECKOUT
+   The browser sends what is in the cart; the server prices it (api/_lib/pricing.js),
+   and only the server marks an order paid, after asking Paystack what was paid.
+═══════════════════════════════════════════════════ */
+const clipStr = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+
+function customerFields(c) {
+  c = c || {};
+  return {
+    customerName:     clipStr(c.name, 120),
+    customerEmail:    clipStr(c.email, 200),
+    customerPhone:    clipStr(c.phone, 40),
+    deliveryAddress:  clipStr(c.address, 500),
+    colourPreference: clipStr(c.colour, 200),
+    descriptionNote:  clipStr(c.desc, 1000),
+  };
+}
+
+function orderDoc(ref, priced, customer, extra) {
+  return Object.assign({
+    orderRef:         ref,
+    trackingNumber:   '',
+  }, customerFields(customer), {
+    deliveryZone:     priced.deliveryZone,
+    deliveryFeeNGN:   priced.deliveryFeeNGN,
+    items:            priced.items,
+    subtotal:         priced.subtotal,
+    total:            priced.total,
+    currency:         priced.currency,
+    totalNGN:         priced.totalNGN,
+    promoCode:        priced.promoCode,
+    promoDiscountNGN: priced.promoDiscountNGN,
+    pricedBy:         'server',
+    timestamp:        new Date().toISOString(),
+  }, extra);
+}
+
+function alertOrder(doc, note) {
+  return {
+    orderRef: doc.orderRef, name: doc.customerName, phone: doc.customerPhone,
+    address: doc.deliveryAddress, deliveryZone: doc.deliveryZone,
+    currency: doc.currency, total: doc.total, items: doc.items, paymentNote: note || '',
+  };
+}
+
+function priceError(res, priced) {
+  return res.status(400).json({ ok: false, error: priced.error, item: priced.item || null });
+}
+
+// POST ?action=quote — the amount to charge, priced by the server. No writes.
+async function quote(req, res) {
+  if (guard(req, res, { name: 'order-quote', methods: 'POST', max: 60, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  const priced = await priceOrder((req.body || {}).cart);
+  if (!priced.ok) return priceError(res, priced);
+  return res.status(200).json({
+    ok: true, total: priced.total, currency: priced.currency, subtotal: priced.subtotal,
+    deliveryFee: priced.deliveryFee, promoDiscount: priced.promoDiscount, promoCode: priced.promoCode,
+    items: priced.items.map(i => ({ src: i.src, size: i.size, price: i.price })),
+  });
+}
+
+// POST ?action=place — Moniepoint transfer order: saved with the server's total, which is
+// the amount the customer is told to transfer.
+async function place(req, res) {
+  if (guard(req, res, { name: 'order-place', methods: 'POST', max: 20, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  const { orderRef, customer, cart } = req.body || {};
+  if (!ORDER_REF.test(String(orderRef))) return res.status(400).json({ ok: false, error: 'bad_ref' });
+
+  const docRef = orders().doc(orderRef);
+  const existing = await docRef.get();
+  if (existing.exists) {   // a retry of the same checkout
+    const e = existing.data();
+    return res.status(200).json({ ok: true, total: e.total, currency: e.currency });
+  }
+  const priced = await priceOrder(cart);
+  if (!priced.ok) return priceError(res, priced);
+
+  const doc = orderDoc(orderRef, priced, customer, {
+    orderStatus: 'awaiting_payment', paymentMethod: 'moniepoint',
+    payment: { check: 'awaiting_transfer', expectedTotal: priced.total, expectedCurrency: priced.currency },
+  });
+  await docRef.set(doc);
+  await sendOrderWhatsApp(alertOrder(doc), 'moniepoint').catch(() => {});
+  return res.status(200).json({ ok: true, total: priced.total, currency: priced.currency });
+}
+
+async function paystackVerify(reference) {
+  const secret = process.env.PAYSTACK_SECRET_KEY;
+  if (!secret) return { ok: false, error: 'not_configured' };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetch('https://api.paystack.co/transaction/verify/' + encodeURIComponent(reference), {
+        headers: { Authorization: 'Bearer ' + secret },
+        signal: AbortSignal.timeout(8000),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 404 || (j && j.status === false && r.status < 500)) return { ok: false, error: 'not_found' };
+      if (r.ok && j && j.data) return { ok: true, data: j.data };
+    } catch (e) {
+      console.error('[verify] Paystack call failed', reference, e.message);
+    }
+  }
+  return { ok: false, error: 'unreachable' };
+}
+
+// POST ?action=verify — called after the Paystack popup reports success. Checks with
+// Paystack how much was actually paid and compares it with the server's own price.
+async function verify(req, res) {
+  if (guard(req, res, { name: 'order-verify', methods: 'POST', max: 20, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  const { orderRef, customer, cart } = req.body || {};
+  if (!ORDER_REF.test(String(orderRef))) return res.status(400).json({ ok: false, error: 'bad_ref' });
+
+  const docRef = orders().doc(orderRef);
+  const existing = await docRef.get();
+  if (existing.exists) {
+    const e = existing.data();
+    // Already checked (a retry, or the same reference reused): never overwrite it.
+    const check = e.payment && e.payment.check;
+    if (e.orderStatus !== 'awaiting_payment' || (check && check !== 'unverified')) {
+      return res.status(200).json({ ok: true, status: e.orderStatus, check: e.payment && e.payment.check, total: e.total, currency: e.currency });
+    }
+  }
+
+  const [pay, priced] = await Promise.all([paystackVerify(orderRef), priceOrder(cart, { lenient: true })]);
+
+  let check, note = '';
+  const d = pay.ok ? pay.data : null;
+  const paidAmount = d ? Number(d.amount) / 100 : 0;
+  const paidCurrency = d ? String(d.currency || '').toUpperCase() : '';
+  if (!pay.ok || d.status !== 'success') {
+    check = 'unverified';
+    note = 'Paystack has no successful payment for this ref (' + (pay.ok ? d.status : pay.error) + '). Check the Paystack dashboard.';
+  } else if (!priced.ok) {
+    check = 'unpriced';
+    note = 'Paid ' + paidCurrency + ' ' + paidAmount.toLocaleString('en-US') + ' but the server could not price the cart (' + priced.error + '). Check the items by hand.';
+  } else if (paidCurrency !== priced.currency || Number(d.amount) < Math.round(priced.total * 100) - 100) {
+    check = 'underpaid';
+    note = 'PAID ' + paidCurrency + ' ' + paidAmount.toLocaleString('en-US') + ' but the correct total is ' +
+           priced.currency + ' ' + priced.total.toLocaleString('en-US') + '. Do not dispatch.';
+  } else {
+    check = 'ok';
+  }
+
+  const payment = {
+    check, reference: orderRef, gateway: 'paystack',
+    paidAmount, paidCurrency, paidAt: d && d.paid_at || null,
+    expectedTotal: priced.ok ? priced.total : null, expectedCurrency: priced.ok ? priced.currency : null,
+    checkedAt: new Date().toISOString(), note,
+  };
+  const status = check === 'ok' ? 'confirmed' : 'awaiting_payment';
+
+  let doc;
+  if (priced.ok) {
+    doc = orderDoc(orderRef, priced, customer, { orderStatus: status, paymentMethod: 'paystack', payment });
+  } else {
+    // Couldn't price it: keep what the browser sent, clearly marked, for a manual check.
+    const c = cart || {};
+    const items = (Array.isArray(c.items) ? c.items.slice(0, 50) : []).map(i => ({
+      name: clipStr(i && i.name, 200), collection: clipStr(i && i.pid, 100), src: i && i.src ? clipStr(i.src, 500) : null,
+      size: clipStr(i && i.size, 20), qty: parseInt(i && i.qty, 10) || 1, price: null, currency: clipStr(c.currency, 3),
+    }));
+    doc = Object.assign({ orderRef, trackingNumber: '' }, customerFields(customer), {
+      deliveryZone: clipStr(c.zone, 40), deliveryFeeNGN: 0, items, total: paidAmount, currency: paidCurrency || clipStr(c.currency, 3),
+      totalNGN: 0, promoCode: c.promoCode ? clipStr(c.promoCode, 60) : null, promoDiscountNGN: 0,
+      pricedBy: 'unpriced', timestamp: new Date().toISOString(),
+      orderStatus: status, paymentMethod: 'paystack', payment,
+    });
+  }
+  if (check !== 'ok') doc.descriptionNote = ('⚠️ PAYMENT CHECK: ' + note + (doc.descriptionNote ? '\n\n' + doc.descriptionNote : '')).slice(0, 2000);
+
+  await docRef.set(doc);
+  await sendOrderWhatsApp(alertOrder(doc, check === 'ok' ? '' : note), check === 'ok' ? 'paid' : 'flagged').catch(() => {});
+  if (check !== 'ok') console.warn('[verify] payment check failed', orderRef, check, note);
+
+  return res.status(200).json({ ok: true, status, check, total: doc.total, currency: doc.currency });
 }
 
 /* ── Handler ── */
 module.exports = async (req, res) => {
-  if (String((req.query && req.query.action) || '') === 'notify') return notify(req, res);
+  const action = String((req.query && req.query.action) || '');
+  if (action === 'notify') return notify(req, res);
+  try {
+    if (action === 'quote')  return await quote(req, res);
+    if (action === 'place')  return await place(req, res);
+    if (action === 'verify') return await verify(req, res);
+  } catch (e) {
+    console.error('[save-order ' + action + ']', e);
+    if (!res.headersSent) return res.status(500).json({ ok: false, error: 'server_error' });
+    return;
+  }
 
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -172,7 +368,11 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST')   return res.status(405).json({ error: 'Method not allowed' });
 
   const order = req.body;
-  if (!order || !order.orderRef) return res.status(400).json({ error: 'Missing orderRef' });
+  if (!order || !ORDER_REF.test(String(order.orderRef))) return res.status(400).json({ error: 'Missing orderRef' });
+  // This fallback takes the browser's word for everything, so it can never mark an order paid.
+  order.orderStatus = 'awaiting_payment';
+  delete order.payment;
+  order.pricedBy = 'browser';
 
   /* Save to Firestore */
   const fields = {};

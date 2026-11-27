@@ -27,10 +27,16 @@ function buildMessage(o, status) {
     i = i || {};
     return clip(i.name, 120) + (i.size ? ' (' + clip(i.size, 20) + ')' : '') + ' x' + (parseInt(i.qty, 10) || 1);
   }).join('\n');
-  const header = status === 'paid'       ? '✅ PAYMENT CONFIRMED - CHUNKZ'
-               : status === 'moniepoint' ? '💳 MONIEPOINT TRANSFER ORDER - CHUNKZ (Awaiting Transfer)'
-               :                           '📋 ORDER PLACED (Awaiting Payment) - CHUNKZ';
+  // 'paid' and 'flagged' are only ever sent by the server after it has checked the
+  // payment with Paystack (api/save-order.js verify). 'paid_unverified' is what a browser
+  // claiming "paid" gets downgraded to: it proves nothing.
+  const header = status === 'paid'            ? '✅ PAYMENT CONFIRMED - CHUNKZ (verified with Paystack)'
+               : status === 'flagged'         ? '⚠️ PAYMENT PROBLEM - DO NOT DISPATCH - CHUNKZ'
+               : status === 'paid_unverified' ? '❓ CUSTOMER SAYS PAID (NOT verified) - check Paystack before dispatch - CHUNKZ'
+               : status === 'moniepoint'      ? '💳 MONIEPOINT TRANSFER ORDER - CHUNKZ (Awaiting Transfer)'
+               :                                '📋 ORDER PLACED (Awaiting Payment) - CHUNKZ';
   return header + '\n'
+    + (o.paymentNote ? clip(o.paymentNote, 400) + '\n' : '')
     + 'Ref: '      + clip(o.orderRef, 40)      + '\n'
     + 'Customer: ' + clip(o.name, 120)         + '\n'
     + 'Phone: '    + clip(o.phone, 40)         + '\n'
