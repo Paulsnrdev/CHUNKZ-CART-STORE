@@ -321,13 +321,13 @@
     .checkout-btn:hover{background:#c1121f}
 
     /* ── Mobile Cart Drawer ── */
-    .cart-drawer{display:none;position:fixed;top:0;right:0;width:100%;max-width:380px;height:100vh;background:#fff;z-index:220;transform:translateX(100%);transition:transform .3s ease;overflow-y:auto;box-shadow:-4px 0 20px rgba(0,0,0,.2)}
+    .cart-drawer{display:block;position:fixed;top:0;right:0;width:100%;max-width:380px;height:100vh;background:#fff;z-index:380;transform:translateX(100%);transition:transform .3s ease;overflow-y:auto;box-shadow:-4px 0 20px rgba(0,0,0,.2)}
     .cart-drawer.open{transform:translateX(0)}
     .drw-head{background:var(--black);color:#fff;padding:15px 18px;display:flex;justify-content:space-between;align-items:center}
     .drw-close{background:none;border:none;color:#fff;font-size:22px;cursor:pointer;line-height:1}
     .drw-body{padding:14px}
     .drw-foot{padding:0 14px 14px}
-    .overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200}
+    .overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:370}
     .overlay.on{display:block}
 
     /* ── Mobile Nav Dropdown ── */
@@ -498,6 +498,28 @@
     .sz-confirm:hover{background:#333}
     .sz-confirm:disabled{background:#ccc;cursor:not-allowed;letter-spacing:.5px}
     .c-item-size{font-size:11px;color:#888;margin-bottom:2px}
+    /* Cart: tap an item to view it, +/- quantity, clear cart, closable desktop panel */
+    .c-item-link{cursor:pointer;min-width:0}
+    .c-item-link:hover .c-item-name{text-decoration:underline}
+    .os-item.os-link{cursor:pointer}
+    .os-item.os-link:hover span:first-child{text-decoration:underline}
+    .qty-step{display:inline-flex;align-items:center;border:1.5px solid var(--gray-mid);border-radius:20px;overflow:hidden;background:#fff}
+    .qty-step button{background:none;border:none;width:28px;height:26px;font-size:16px;font-weight:700;cursor:pointer;color:var(--black);line-height:1;font-family:inherit;padding:0}
+    .qty-step button:hover:not(:disabled){background:var(--gray-light)}
+    .qty-step button:disabled{color:#ccc;cursor:not-allowed}
+    .qty-step span{min-width:24px;text-align:center;font-size:12px;font-weight:700}
+    .qty-step.lg button{width:40px;height:38px;font-size:19px}
+    .qty-step.lg span{min-width:32px;font-size:14px}
+    .qty-row{display:flex;align-items:center;justify-content:space-between;margin:6px 0 14px;font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase}
+    .clear-cart-btn{display:block;margin:10px auto 0;background:none;border:none;color:#888;font-size:12px;font-weight:600;cursor:pointer;text-decoration:underline;font-family:inherit}
+    .clear-cart-btn:hover{color:var(--accent)}
+    .cp-head-right{display:flex;align-items:center;gap:14px}
+    .cp-close{background:none;border:none;color:#fff;font-size:18px;cursor:pointer;line-height:1;padding:0}
+    .main-wrap.has-cart.cart-closed{grid-template-columns:1fr}
+    .main-wrap.cart-closed .cart-panel{display:none}
+    .cart-empty-msg i{display:block;font-size:30px;color:#ccc;margin-bottom:10px}
+    .gallery-cart{display:inline-flex;align-items:center;gap:8px}
+    .gallery-cart .cart-badge{background:#fff;color:var(--accent)}
 
     /* ── Contact Section ── */
     .contact-section{background:var(--gray-light);padding:72px 20px}
@@ -621,7 +643,7 @@
     </ul></nav>
     <div class="hdr-right">
       <button class="cart-btn" id="cartToggle" onclick="toggleDrawer()">
-        🛒 Cart <span class="cart-badge" id="cartBadge">0</span>
+        <i class="fas fa-shopping-cart" aria-hidden="true"></i> Cart <span class="cart-badge" id="cartBadge">0</span>
       </button>
       <button class="mob-menu" id="mobMenuBtn" onclick="toggleMobileNav()">
         <span class="bar"></span><span class="bar"></span><span class="bar"></span>
@@ -790,11 +812,14 @@
   <div>
     <div class="cart-panel">
       <div class="cp-head">
-        <h3>YOUR CART</h3>
-        <span id="deskCount" style="font-size:12px;color:#aaa">0 items</span>
+        <h3><i class="fas fa-shopping-cart" aria-hidden="true"></i> YOUR CART</h3>
+        <div class="cp-head-right">
+          <span id="deskCount" style="font-size:12px;color:#aaa">0 items</span>
+          <button class="cp-close" onclick="closeCartPanel()" aria-label="Close cart">✕</button>
+        </div>
       </div>
       <div class="cp-body" id="deskCartBody">
-        <div class="cart-empty-msg">🛍️<br>Your cart is empty</div>
+        <div class="cart-empty-msg"><i class="fas fa-shopping-cart" aria-hidden="true"></i>Your cart is empty</div>
       </div>
       <div class="cp-foot" id="deskCartFoot" style="display:none">
         <div class="cart-total-row">
@@ -802,6 +827,7 @@
           <span id="deskTotal">₦0</span>
         </div>
         <button class="checkout-btn" onclick="openCheckout()">CHECKOUT →</button>
+        <button class="clear-cart-btn" onclick="clearCart()">Clear cart</button>
       </div>
     </div>
   </div>
@@ -918,18 +944,19 @@
 <!-- ══════════════ MOBILE CART DRAWER ══════════════ -->
 <div class="cart-drawer" id="cartDrawer">
   <div class="drw-head">
-    <span style="font-size:15px;font-weight:700;letter-spacing:1px">🛒 YOUR CART</span>
+    <span style="font-size:15px;font-weight:700;letter-spacing:1px"><i class="fas fa-shopping-cart" aria-hidden="true"></i> YOUR CART</span>
     <button class="drw-close" onclick="closeDrawer()">✕</button>
   </div>
   <div class="drw-body" id="mobileCartBody">
-    <div class="cart-empty-msg">🛍️<br>Your cart is empty</div>
+    <div class="cart-empty-msg"><i class="fas fa-shopping-cart" aria-hidden="true"></i>Your cart is empty</div>
   </div>
   <div class="drw-foot" id="mobileCartFoot" style="display:none">
     <div class="cart-total-row" style="padding:14px 0 10px">
       <span>Total</span>
       <span id="mobileTotal">₦0</span>
     </div>
-    <button class="checkout-btn" onclick="openCheckout();closeDrawer()">CHECKOUT →</button>
+    <button class="checkout-btn" onclick="closeDrawer();closeGallery();openCheckout()">CHECKOUT →</button>
+    <button class="clear-cart-btn" onclick="clearCart()">Clear cart</button>
   </div>
 </div>
 <div class="overlay" id="overlay" onclick="closeDrawer()"></div>
@@ -952,6 +979,7 @@
     <button class="sz-btn" onclick="pickSize(this,'XXL')">XXL</button>
   </div>
   <button class="sz-tbd" id="szTbd" onclick="pickSize(this,'To be filled')">I don't know my size yet — To be filled</button>
+  <div class="qty-row"><span>Quantity</span><div class="qty-step lg"><button type="button" id="szMinus" onclick="szQty(-1)" aria-label="Decrease quantity">−</button><span id="szQtyVal">1</span><button type="button" id="szPlus" onclick="szQty(1)" aria-label="Increase quantity">+</button></div></div>
   <button class="sz-confirm" id="szConfirm" disabled onclick="confirmSizeAdd()">ADD TO CART</button>
 </div>
 
@@ -1082,7 +1110,7 @@
       <i class="fas fa-arrow-left"></i> BACK
     </button>
     <div class="gallery-title" id="galTitle"></div>
-    <button class="gallery-atc" id="galAtcBtn">+ ADD TO CART</button>
+    <button class="gallery-atc gallery-cart" id="galCartBtn" onclick="openDrawer()"><i class="fas fa-shopping-cart" aria-hidden="true"></i> CART <span class="cart-badge" id="galCartBadge">0</span></button>
   </div>
   <div class="gallery-body">
     <p class="gallery-subtitle" id="galSubtitle"></p>
@@ -1120,6 +1148,7 @@
           <button class="pv-sz" onclick="pvPickSize(this,'XL')">XL</button>
           <button class="pv-sz" onclick="pvPickSize(this,'XXL')">XXL</button>
         </div>
+        <div class="qty-row"><span>Quantity</span><div class="qty-step lg"><button type="button" id="pvMinus" onclick="pvQty(-1)" aria-label="Decrease quantity">−</button><span id="pvQtyVal">1</span><button type="button" id="pvPlus" onclick="pvQty(1)" aria-label="Increase quantity">+</button></div></div>
         <button class="pv-atc" id="pvAtcBtn" onclick="pvAddToCart()" disabled>Add to Cart</button>
         <button class="pv-back" onclick="closeLightbox()">← Back to collection</button>
       </div>
@@ -1940,12 +1969,6 @@ function openGallery(catKey) {
   document.getElementById('galSubtitle').textContent =
     cat.subtitle + '  ·  ' + cat.images.length + ' design' + (cat.images.length !== 1 ? 's' : '');
 
-  // The header "+ Add to Cart" adds a category-level item priced from cat.prices.
-  // The virtual New Arrivals category has no single price (it aggregates many
-  // products), so hide that button there — each card's own Add to Cart still works.
-  const atcBtn = document.getElementById('galAtcBtn');
-  atcBtn.style.display = catKey === 'new-arrivals' ? 'none' : '';
-  atcBtn.onclick = function() { addToCart(catKey); };
 
   const modal = document.getElementById('galleryModal');
   modal.classList.add('open');
@@ -2000,6 +2023,13 @@ function appendGalleryItems(catKey, from, to) {
    LIGHTBOX
 ═══════════════════════════════════════════════════ */
 var _pvSize = null;
+var _pvQty  = 1;
+function setQtyDisplay(prefix, q) {
+  document.getElementById(prefix + 'QtyVal').textContent = q;
+  document.getElementById(prefix + 'Minus').disabled = q <= 1;
+  document.getElementById(prefix + 'Plus').disabled  = q >= MAX_QTY;
+}
+function pvQty(d) { _pvQty = clampQty(_pvQty + d); setQtyDisplay('pv', _pvQty); }
 
 function openLightbox(catKey, index) {
   const cat = catalog[catKey];
@@ -2007,6 +2037,7 @@ function openLightbox(catKey, index) {
   activeGalleryCat = catKey;
   activeLightboxIndex = index;
   _pvSize = null;
+  _pvQty  = 1; setQtyDisplay('pv', 1);
   document.querySelectorAll('.pv-sz').forEach(function(b){ b.classList.remove('on'); });
   document.getElementById('pvAtcBtn').disabled = true;
   document.getElementById('pvCollection').textContent = cat.title.toUpperCase();
@@ -2027,6 +2058,7 @@ function navigateLightbox(dir) {
   if (!cat) return;
   activeLightboxIndex = (activeLightboxIndex + dir + cat.images.length) % cat.images.length;
   _pvSize = null;
+  _pvQty  = 1; setQtyDisplay('pv', 1);
   document.querySelectorAll('.pv-sz').forEach(function(b){ b.classList.remove('on'); });
   document.getElementById('pvAtcBtn').disabled = true;
   updateLightboxImage();
@@ -2054,13 +2086,14 @@ function pvPickSize(btn, size) {
 
 function pvAddToCart() {
   if (!_pvSize) return;
-  _doAddToCart(activeGalleryCat, activeLightboxIndex, _pvSize);
+  _doAddToCart(activeGalleryCat, activeLightboxIndex, _pvSize, _pvQty);
   closeLightbox();
 }
 
 /* Keyboard navigation for quick-view and gallery */
 document.addEventListener('keydown', function(e) {
   const pv = document.getElementById('pvOverlay');
+  if (e.key === 'Escape' && document.getElementById('cartDrawer').classList.contains('open')) { closeDrawer(); return; }
   if (pv.classList.contains('open')) {
     if (e.key === 'ArrowLeft')  navigateLightbox(-1);
     if (e.key === 'ArrowRight') navigateLightbox(1);
@@ -2089,6 +2122,15 @@ document.addEventListener('keydown', function(e) {
    CART OPERATIONS
 ═══════════════════════════════════════════════════ */
 const XXL_SURCHARGE = { NGN: 1500, GBP: 2, USD: 2.5, CAD: 3 };
+
+/* Quantity per cart line is always a whole number from 1 to MAX_QTY, whatever is typed,
+   clicked or edited in storage. (The server rejects anything else too.) */
+const MAX_QTY = 20;
+function clampQty(q) {
+  q = Math.floor(Number(q));
+  if (!(q >= 1)) return 1;
+  return Math.min(q, MAX_QTY);
+}
 
 /* Unit price charged for a cart line — always the same price the shop displays:
    Black Friday price while that sale is live, else the admin "Sale Discount" price
@@ -2120,12 +2162,15 @@ function repriceCart() {
 /* ─ Size picker state ─ */
 var _szPending  = null;
 var _szSelected = null;
+var _szQty      = 1;
+function szQty(d) { _szQty = clampQty(_szQty + d); setQtyDisplay('sz', _szQty); }
 
 function addToCart(catKey, imgIndex) {
   var cat = catalog[catKey];
   if (!cat) return;
   _szPending  = { catKey: catKey, imgIndex: imgIndex };
   _szSelected = null;
+  _szQty      = 1; setQtyDisplay('sz', 1);
 
   var title = cat.title;
   if (imgIndex !== undefined && imgIndex !== null && cat.images && cat.images[imgIndex] !== undefined) {
@@ -2162,11 +2207,13 @@ function confirmSizeAdd() {
   var catKey   = _szPending.catKey;
   var imgIndex = _szPending.imgIndex;
   var size     = _szSelected;
+  var qty      = _szQty;
   closeSizePicker();
-  _doAddToCart(catKey, imgIndex, size);
+  _doAddToCart(catKey, imgIndex, size, qty);
 }
 
-function _doAddToCart(catKey, imgIndex, size) {
+function _doAddToCart(catKey, imgIndex, size, qty) {
+  qty = clampQty(qty || 1);
   const cat = catalog[catKey];
   if (!cat) return;
 
@@ -2189,8 +2236,11 @@ function _doAddToCart(catKey, imgIndex, size) {
   const surcharge = size === 'XXL' ? (XXL_SURCHARGE[pr.currency] || XXL_SURCHARGE['USD']) : 0;
 
   const existing = cart.find(function(i) { return i.key === itemKey; });
+  var capped = false;
   if (existing) {
-    existing.qty++;
+    var want = existing.qty + qty;
+    existing.qty = clampQty(want);
+    capped = want > MAX_QTY;
   } else {
     const item = {
       key:       itemKey,
@@ -2203,20 +2253,73 @@ function _doAddToCart(catKey, imgIndex, size) {
       ngnRef:    pr.ngnRef,  // Naira price that picks the Black Friday tier
       symbol:    pr.symbol,
       currency:  pr.currency,
-      qty:       1
+      qty:       qty
     };
     item.price = cartUnitPrice(item);
     cart.push(item);
   }
   saveCart();
+  var wrap = document.getElementById('mainWrap');
+  if (wrap) wrap.classList.remove('cart-closed'); // adding an item brings the desktop cart back
   refreshCartUI();
-  showToast(itemName + ' (' + size + ') added!');
+  showToast(capped ? 'Maximum ' + MAX_QTY + ' of one item per order'
+                   : itemName + ' (' + size + ')' + (qty > 1 ? ' ×' + qty : '') + ' added!');
 }
 
 function removeFromCart(key) {
   cart = cart.filter(function(i) { return i.key !== key; });
   saveCart();
   refreshCartUI();
+}
+
+function changeQty(key, d) {
+  var item = cart.find(function(i) { return i.key === key; });
+  if (!item) return;
+  var q = clampQty(item.qty + d);
+  if (q === item.qty) return;
+  item.qty = q;
+  saveCart();
+  refreshCartUI();
+}
+
+function clearCart() {
+  if (!cart.length) return;
+  if (!confirm('Remove all items from your cart?')) return;
+  cart = [];
+  saveCart();
+  refreshCartUI();
+  showToast('Cart cleared');
+}
+
+/* Close the desktop cart column; the header Cart button (or adding an item) brings it back. */
+function closeCartPanel() {
+  var wrap = document.getElementById('mainWrap');
+  if (wrap) wrap.classList.add('cart-closed');
+}
+
+/* Opens the product a cart line came from: its collection, then the product itself. */
+function goToCartItem(key) {
+  var item = cart.find(function(i) { return i.key === key; });
+  if (!item) return;
+  function indexIn(k) {
+    var c = catalog[k];
+    if (!c || !item.src) return -1;
+    for (var j = 0; j < (c.images || []).length; j++) if (imgSrc(c.images[j]) === item.src) return j;
+    return -1;
+  }
+  var catKey = item.pid, idx = indexIn(catKey);
+  if (idx < 0 && item.src) {
+    for (var k in catalog) {
+      if (k === 'new-arrivals') continue;
+      var j = indexIn(k);
+      if (j >= 0) { catKey = k; idx = j; break; }
+    }
+  }
+  if (!catalog[catKey] || (item.src && idx < 0)) { showToast('This item is no longer in the shop'); return; }
+  closeDrawer();
+  if (document.getElementById('checkoutModal').classList.contains('on')) closeCheckout();
+  openGallery(catKey);
+  if (idx >= 0) openLightbox(catKey, idx);
 }
 
 function cartTotal() {
@@ -2247,6 +2350,9 @@ function loadCart() {
   try {
     const raw = localStorage.getItem('chunkz_v3_cart');
     if (raw) cart = JSON.parse(raw);
+    if (!Array.isArray(cart)) cart = [];
+    cart = cart.filter(function(i) { return i && typeof i.key === 'string'; });
+    cart.forEach(function(i) { i.qty = clampQty(i.qty); });  // no 0, negative or fractional quantities
   } catch(e) { cart = []; }
   repriceCart(); // a cart saved before/during the sale picks up the price that applies right now
 }
@@ -2254,22 +2360,33 @@ function loadCart() {
 /* ═══════════════════════════════════════════════════
    CART HTML BUILDER
 ═══════════════════════════════════════════════════ */
+/* Escapes a value for use inside a single-quoted JS string in an onclick="..." attribute. */
+function jsArg(v) {
+  return String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
 function buildCartHTML() {
-  if (!cart.length) return '<div class="cart-empty-msg">🛍️<br>Your cart is empty</div>';
+  if (!cart.length) return '<div class="cart-empty-msg"><i class="fas fa-shopping-cart" aria-hidden="true"></i>Your cart is empty</div>';
   const sym = cartSymbol();
   return cart.map(function(i) {
     var full = i.basePrice + (i.surcharge || 0);
     var unit = (i.price < full ? '<del class="price-was">' + sym + full.toLocaleString() + '</del> ' : '') +
                sym + i.price.toLocaleString();
+    var k = jsArg(i.key);
     return '<div class="c-item">' +
-      '<div>' +
+      '<div class="c-item-link" role="button" tabindex="0" title="View this item" onclick="goToCartItem(\'' + k + '\')" onkeydown="if(event.key===\'Enter\')goToCartItem(\'' + k + '\')">' +
         '<div class="c-item-name">' + i.name + '</div>' +
         (i.size ? '<div class="c-item-size">Size: ' + i.size + '</div>' : '') +
         '<div class="c-item-sub">' + unit + ' × ' + i.qty + '</div>' +
       '</div>' +
       '<div class="c-item-right">' +
         '<div class="c-item-price">' + sym + (i.price * i.qty).toLocaleString() + '</div>' +
-        '<button class="rm-btn" onclick="removeFromCart(\'' + i.key.replace(/'/g, "\\'") + '\')">Remove</button>' +
+        '<div class="qty-step">' +
+          '<button type="button" aria-label="Decrease quantity" onclick="changeQty(\'' + k + '\',-1)"' + (i.qty <= 1 ? ' disabled' : '') + '>−</button>' +
+          '<span>' + i.qty + '</span>' +
+          '<button type="button" aria-label="Increase quantity" onclick="changeQty(\'' + k + '\',1)"' + (i.qty >= MAX_QTY ? ' disabled' : '') + '>+</button>' +
+        '</div>' +
+        '<button class="rm-btn" onclick="removeFromCart(\'' + k + '\')">Remove</button>' +
       '</div>' +
     '</div>';
   }).join('');
@@ -2291,6 +2408,8 @@ function refreshCartUI() {
 
   const badge = document.getElementById('cartBadge');
   if (badge) badge.textContent = cnt;
+  const galBadge = document.getElementById('galCartBadge');
+  if (galBadge) galBadge.textContent = cnt;
 
   const deskBody = document.getElementById('deskCartBody');
   if (deskBody) deskBody.innerHTML = html;
@@ -2313,6 +2432,12 @@ function refreshCartUI() {
    DRAWER TOGGLE
 ═══════════════════════════════════════════════════ */
 function toggleDrawer() {
+  // Large screens show the cart as a column beside the shop: the header button shows/hides it.
+  var wrap = document.getElementById('mainWrap');
+  if (window.innerWidth > 1040 && cart.length && wrap) {
+    wrap.classList.toggle('cart-closed');
+    return;
+  }
   const d = document.getElementById('cartDrawer');
   d.classList.contains('open') ? closeDrawer() : openDrawer();
 }
@@ -2325,6 +2450,8 @@ function openDrawer() {
 function closeDrawer() {
   document.getElementById('cartDrawer').classList.remove('open');
   document.getElementById('overlay').classList.remove('on');
+  // the collection page keeps the page locked and the chat button hidden while it's open
+  if (document.getElementById('galleryModal').classList.contains('open')) return;
   document.body.style.overflow = '';
   var fab = document.querySelector('.chat-fab'); if (fab) fab.style.display = '';
 }
@@ -2337,7 +2464,7 @@ function renderCheckoutItems() {
   var hasXXL = cart.some(function(i) { return i.size === 'XXL'; });
   document.getElementById('osSummaryItems').innerHTML = cart.map(function(i) {
     var sizeLabel = i.size ? ' <span style="font-size:11px;color:#888;font-weight:400">[' + i.size + ']</span>' : '';
-    return '<div class="os-item"><span>' + i.name + sizeLabel + ' ×' + i.qty + '</span>' +
+    return '<div class="os-item os-link" title="View this item" onclick="goToCartItem(\'' + jsArg(i.key) + '\')"><span>' + i.name + sizeLabel + ' ×' + i.qty + '</span>' +
       '<span>' + sym + (i.price * i.qty).toLocaleString() + '</span></div>';
   }).join('') + (hasXXL ? '<div style="font-size:11px;color:#888;margin-top:6px">* XXL size includes a size surcharge</div>' : '');
   document.getElementById('osSummaryTotal').textContent = sym + cartTotal().toLocaleString();
