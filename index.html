@@ -518,8 +518,9 @@
     .main-wrap.has-cart.cart-closed{grid-template-columns:1fr}
     .main-wrap.cart-closed .cart-panel{display:none}
     .cart-empty-msg i{display:block;font-size:30px;color:#ccc;margin-bottom:10px}
-    .gallery-cart{display:inline-flex;align-items:center;gap:8px}
-    .gallery-cart .cart-badge{background:#fff;color:var(--accent)}
+    .gallery-cart{display:inline-flex;align-items:center;gap:8px;background:#9e1b24}
+    .gallery-cart:hover{background:#7f141c}
+    .gallery-cart .cart-badge{background:#fff;color:#9e1b24}
 
     /* ── Contact Section ── */
     .contact-section{background:var(--gray-light);padding:72px 20px}
@@ -2080,6 +2081,8 @@ function updateLightboxImage() {
 function pvPickSize(btn, size) {
   document.querySelectorAll('.pv-sz').forEach(function(b){ b.classList.remove('on'); });
   btn.classList.add('on');
+  // switching to a different size starts its quantity again at 1
+  if (_pvSize && _pvSize !== size) { _pvQty = 1; setQtyDisplay('pv', 1); }
   _pvSize = size;
   document.getElementById('pvAtcBtn').disabled = false;
 }
@@ -2198,6 +2201,8 @@ function closeSizePicker() {
 function pickSize(btn, size) {
   document.querySelectorAll('.sz-btn,.sz-tbd').forEach(function(b){ b.classList.remove('sz-on'); });
   btn.classList.add('sz-on');
+  // switching to a different size starts its quantity again at 1
+  if (_szSelected && _szSelected !== size) { _szQty = 1; setQtyDisplay('sz', 1); }
   _szSelected = size;
   document.getElementById('szConfirm').disabled = false;
 }
