@@ -17,6 +17,7 @@ const AWAITING_STAGES = [
   { key: 'h12', ms: 12 * 60 * 60 * 1000 },
   { key: 'h24', ms: 24 * 60 * 60 * 1000 },
 ];
+const MAX_REMINDER_AGE = 48 * 60 * 60 * 1000;   // don't start reminding about orders older than this
 
 module.exports = async function handler(req, res) {
   const cronSecret = process.env.CRON_SECRET;
@@ -45,27 +46,42 @@ module.exports = async function handler(req, res) {
 
       const age       = now - new Date(orderTime).getTime();
       const reminders = order.awaitingReminders || {};
+      if (!(age >= 0)) continue;
 
-      for (const stage of AWAITING_STAGES) {
-        if (age < stage.ms)       continue;
-        if (reminders[stage.key]) continue;
+      // Reminders that are due and not yet sent (or skipped).
+      const due = AWAITING_STAGES.filter(s => age >= s.ms && !reminders[s.key]);
+      if (due.length === 0) continue;
 
-        try {
-          const { buildAwaitingPaymentReminder } = require('./_lib/emails');
-          const email = buildAwaitingPaymentReminder({
-            customerName: order.customerName || '',
-            orderRef:     order.orderRef     || doc.id,
-            items:        order.items        || [],
-            totalNGN:     order.totalNGN     || order.total || 0,
-            stage:        stage.key,
-          });
-          await sendEmail({ to: order.customerEmail, subject: email.subject, html: email.html });
-          await db.collection('orders').doc(doc.id).update({ [`awaitingReminders.${stage.key}`]: true });
-          sent.push({ orderId: doc.id, stage: stage.key });
-        } catch (e) {
-          console.error('[cron] awaiting-payment failed', stage.key, doc.id, e.message);
-          errors.push({ orderId: doc.id, stage: stage.key, error: e.message });
-        }
+      // Too old to start reminding now (e.g. an order from before this job ran reliably):
+      // mark them skipped instead of emailing a customer days later.
+      if (age > MAX_REMINDER_AGE) {
+        const skip = {};
+        due.forEach(s => { skip[`awaitingReminders.${s.key}`] = 'skipped'; });
+        await db.collection('orders').doc(doc.id).update(skip).catch(e => console.error('[cron] skip failed', doc.id, e.message));
+        continue;
+      }
+
+      // If this run is late, send only the latest due reminder, never several at once.
+      // The earlier ones are marked skipped.
+      const stage   = due[due.length - 1];
+      const skipped = {};
+      due.slice(0, -1).forEach(s => { skipped[`awaitingReminders.${s.key}`] = 'skipped'; });
+
+      try {
+        const { buildAwaitingPaymentReminder } = require('./_lib/emails');
+        const email = buildAwaitingPaymentReminder({
+          customerName: order.customerName || '',
+          orderRef:     order.orderRef     || doc.id,
+          items:        order.items        || [],
+          totalNGN:     order.totalNGN     || order.total || 0,
+          stage:        stage.key,
+        });
+        await sendEmail({ to: order.customerEmail, subject: email.subject, html: email.html });
+        await db.collection('orders').doc(doc.id).update(Object.assign(skipped, { [`awaitingReminders.${stage.key}`]: true }));
+        sent.push({ orderId: doc.id, stage: stage.key });
+      } catch (e) {
+        console.error('[cron] awaiting-payment failed', stage.key, doc.id, e.message);
+        errors.push({ orderId: doc.id, stage: stage.key, error: e.message });
       }
     }
     results.awaitingPayment = { sent: sent.length, errors: errors.length };

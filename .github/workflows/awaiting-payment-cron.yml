@@ -1,16 +1,41 @@
 name: Hourly Cron Jobs
 
+# Calls /api/cron (awaiting-payment reminders at 1h / 12h / 24h + follow-up emails).
+#
+# GitHub often delays or drops scheduled runs, especially ones at the top of the hour:
+# with '0 * * * *' this ran only 2-3 times a day, so reminders went out many hours late.
+# Instead, each run stays alive for ~5h40m and calls the endpoint every 15 minutes, and
+# runs are scheduled at off-peak minutes. The concurrency group queues the next run
+# behind the current one, so there is almost always one on duty. The repo is public,
+# so Actions minutes are free. /api/cron is safe to call repeatedly: each reminder is
+# recorded on the order and only ever sent once.
+
 on:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '17 */2 * * *'
+    - cron: '47 1-23/2 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: chunkz-cron
+  cancel-in-progress: false
 
 jobs:
   run-cron:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
-      - name: Run cron (awaiting-payment reminders + follow-up emails)
+      - name: Run cron every 15 minutes (awaiting-payment reminders + follow-up emails)
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          curl -fL --location-trusted -X GET \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            https://chunkzthebrand.com/api/cron
+          end=$(( $(date +%s) + 340 * 60 ))
+          while true; do
+            echo "== $(date -u +%H:%M:%S) UTC"
+            curl -sS -fL --location-trusted --max-time 60 -X GET \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              https://chunkzthebrand.com/api/cron || echo "call failed, will retry next round"
+            echo
+            if [ $(( $(date +%s) + 15 * 60 )) -ge "$end" ]; then break; fi
+            sleep $(( 15 * 60 ))
+          done
