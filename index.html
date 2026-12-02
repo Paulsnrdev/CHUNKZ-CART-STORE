@@ -437,6 +437,8 @@
     .os-item{display:flex;justify-content:space-between;padding:3px 0;color:#555}
     .os-delivery{display:flex;justify-content:space-between;padding:3px 0;color:#555;font-size:13px}
     .os-discount{display:flex;justify-content:space-between;padding:3px 0;color:#059669;font-size:13px;font-weight:700}
+    .fg .park-ack-label{display:flex;gap:10px;align-items:flex-start;font-size:13px;font-weight:400;line-height:1.5;padding:10px 12px;background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;cursor:pointer;text-transform:none;letter-spacing:0}
+    .fg .park-ack-label input{margin-top:3px;flex-shrink:0;width:16px;height:16px;accent-color:#a10606}
     .os-delivery-note{font-size:12px;color:#7c5a00;margin-top:6px;line-height:1.5;padding:8px 10px;background:#fef3c7;border-radius:6px;border-left:3px solid #f59e0b}
     .zone-select{width:100%;padding:10px 13px;border:1.5px solid var(--gray-mid);border-radius:8px;font-size:14px;outline:none;transition:border-color .2s;font-family:inherit;background:#fff;cursor:pointer}
     .zone-select:focus{border-color:var(--black)}
@@ -1035,16 +1037,24 @@
           <select id="cZone" required class="zone-select" onchange="updateDeliveryFee()">
             <option value="">— Select your delivery zone —</option>
             <option value="pickup">Self Pickup — Free</option>
-            <option value="ibadan">Within Ibadan — ₦2,000</option>
-            <option value="lagos">Lagos State — ₦4,000</option>
-            <option value="southwest">South West (Abeokuta, Osun, Ekiti, Ondo) — ₦4,500</option>
-            <option value="other">Other Nigerian States</option>
+            <option value="ibadan">Within Ibadan — Door delivery — ₦2,000</option>
+            <option value="lagos">Lagos Mainland — Park drop-off — ₦4,000</option>
+            <option value="lagos_island">Lagos Island — Park drop-off — ₦7,000</option>
+            <option value="southwest">South West (Abeokuta, Osun, Ekiti, Ondo) — Park drop-off — ₦4,500</option>
+            <option value="other">Other Nigerian States — Park drop-off — fee agreed after order</option>
+            <option value="door">Door delivery outside Ibadan — extra charge, agreed after order</option>
             <option value="international">International (Outside Nigeria)</option>
           </select>
         </div>
         <div class="fg">
           <label id="addrLabel">Delivery Address <span class="req">*</span></label>
           <textarea id="cAddress" required placeholder="123 Main Street, Woolwich, Worldwide" style="min-height:70px"></textarea>
+        </div>
+        <div class="fg park-ack" id="parkAckWrap" style="display:none">
+          <label class="park-ack-label">
+            <input type="checkbox" id="cParkAck">
+            <span>I understand my order will be <strong>dropped at the park I named above</strong> and I will collect it there. It will <strong>not</strong> be delivered to my home. <span class="req">*</span></span>
+          </label>
         </div>
         <div class="fg">
           <label>Payment Method <span class="req">*</span></label>
@@ -1735,24 +1745,32 @@ function filterDeliveryZones(countryCode) {
   if (isNigeria || showAll) {
     sel.innerHTML +=
       '<option value="pickup">Self Pickup — Free</option>' +
-      '<option value="ibadan">Within Ibadan — ₦2,000</option>' +
-      '<option value="lagos">Lagos State — ₦4,000</option>' +
-      '<option value="southwest">South West (Abeokuta, Osun, Ekiti, Ondo) — ₦4,500</option>' +
-      '<option value="other">Other Nigerian States</option>';
+      '<option value="ibadan">Within Ibadan — Door delivery — ₦2,000</option>' +
+      '<option value="lagos">Lagos Mainland — Park drop-off — ₦4,000</option>' +
+      '<option value="lagos_island">Lagos Island — Park drop-off — ₦7,000</option>' +
+      '<option value="southwest">South West (Abeokuta, Osun, Ekiti, Ondo) — Park drop-off — ₦4,500</option>' +
+      '<option value="other">Other Nigerian States — Park drop-off — fee agreed after order</option>' +
+      '<option value="door">Door delivery outside Ibadan — extra charge, agreed after order</option>';
   }
   if (!isNigeria || showAll) {
     sel.innerHTML += '<option value="international">International (Outside Nigeria)</option>';
   }
 }
 
+// park: true → dropped at the park the customer names; they collect it there.
+// Labels are saved on the order and must match api/_lib/pricing.js ZONES.
+var PARK_NOTE = 'Park drop-off: we send your order to the park you name below and you collect it there. It is <strong>not</strong> delivered to your home. We will message you when it arrives.';
 const DELIVERY_ZONES = {
-  pickup:        { label: 'Self Pickup',              fee: 0,    note: null },
-  ibadan:        { label: 'Within Ibadan',            fee: 2000, note: null },
-  lagos:         { label: 'Lagos State',              fee: 4000, note: null },
-  southwest:     { label: 'South West',               fee: 4500, note: null },
-  other:         { label: 'Other Nigerian States',    fee: null,
-    note: 'Delivery fee will be negotiated at the park with the dispatch rider. We will contact you after your order is placed.' },
-  international: { label: 'International',            fee: null,
+  pickup:        { label: 'Self Pickup',                          fee: 0,    note: null },
+  ibadan:        { label: 'Within Ibadan (Door delivery)',        fee: 2000, note: null },
+  lagos:         { label: 'Lagos Mainland (Park drop-off)',       fee: 4000, park: true, note: PARK_NOTE },
+  lagos_island:  { label: 'Lagos Island (Park drop-off)',         fee: 7000, park: true, note: PARK_NOTE },
+  southwest:     { label: 'South West (Park drop-off)',           fee: 4500, park: true, note: PARK_NOTE },
+  other:         { label: 'Other Nigerian States (Park drop-off)', fee: null, park: true,
+    note: PARK_NOTE + ' The delivery fee is agreed with you after your order is placed.' },
+  door:          { label: 'Door delivery (outside Ibadan)',       fee: null,
+    note: 'Door delivery to your home address costs extra. We will contact you with the exact fee after your order is placed.' },
+  international: { label: 'International',                       fee: null,
     note: 'International shipping rates vary by destination. We will contact you with the exact cost after your order is placed.' }
 };
 
@@ -2545,6 +2563,9 @@ function openCheckout() {
   // Reset delivery zone, then populate options based on detected country
   document.getElementById('osDeliveryRow').style.display  = 'none';
   document.getElementById('osDeliveryNote').style.display = 'none';
+  document.getElementById('parkAckWrap').style.display    = 'none';
+  document.getElementById('cParkAck').checked             = false;
+  document.getElementById('addrLabel').innerHTML  = 'Delivery Address <span class="req">*</span>';
   document.getElementById('cAddress').required    = true;
   document.getElementById('cAddress').placeholder = '123 Main Street, Woolwich, Worldwide';
   detectDeliveryCountry().then(filterDeliveryZones);
@@ -2589,10 +2610,18 @@ function updateDeliveryFee() {
   var sym          = cartSymbol();
   var subtotal     = cartTotal();
 
+  var isPark = !!(DELIVERY_ZONES[zone] && DELIVERY_ZONES[zone].park);
+  document.getElementById('parkAckWrap').style.display = isPark ? 'block' : 'none';
+  if (!isPark) document.getElementById('cParkAck').checked = false;
+
   if (zone === 'pickup') {
     addrInput.required    = false;
     addrInput.placeholder = 'Optional — add any pickup notes or preferred meetup details';
     addrLabel.innerHTML   = 'Pickup Notes';
+  } else if (isPark) {
+    addrInput.required    = true;
+    addrInput.placeholder = 'The park / motor park closest to you, plus your city and state (e.g. Ojota Park, Lagos)';
+    addrLabel.innerHTML   = 'Nearest Park to Drop Your Order <span class="req">*</span>';
   } else {
     addrInput.required    = true;
     addrInput.placeholder = '123 Main Street, Woolwich, Worldwide';
@@ -2618,14 +2647,18 @@ function updateDeliveryFee() {
     document.getElementById('osDeliveryFee').textContent  = fee === 0 ? 'Free' : sym + fee.toLocaleString();
     document.getElementById('osSummaryTotal').textContent = sym + Math.max(0, subtotal + fee - disc).toLocaleString();
     refreshDiscountRow(sym);
-    deliveryNote.style.display = 'none';
-    deliveryNote.innerHTML     = '';
   } else {
     document.getElementById('osDeliveryFee').textContent  = 'TBD';
     document.getElementById('osSummaryTotal').textContent = sym + subtotal.toLocaleString() + ' + delivery';
     refreshDiscountRow(sym);
+  }
+  // Paid park zones carry a note too, so every park drop-off is spelled out.
+  if (zoneData.note) {
     deliveryNote.innerHTML     = '<div class="os-delivery-note">&#9432; ' + zoneData.note + '</div>';
     deliveryNote.style.display = 'block';
+  } else {
+    deliveryNote.style.display = 'none';
+    deliveryNote.innerHTML     = '';
   }
 }
 
@@ -2746,8 +2779,13 @@ async function submitOrder(e) {
     showErr('Please select a delivery zone.');
     return;
   }
+  const isParkZone = !!(DELIVERY_ZONES[zone] && DELIVERY_ZONES[zone].park);
   if (zone !== 'pickup' && !address) {
-    showErr('Please enter your delivery address.');
+    showErr(isParkZone ? 'Please enter the park closest to you, where we should drop your order.' : 'Please enter your delivery address.');
+    return;
+  }
+  if (isParkZone && !document.getElementById('cParkAck').checked) {
+    showErr('Please tick the box to confirm your order will be dropped at the park, not your home.');
     return;
   }
 

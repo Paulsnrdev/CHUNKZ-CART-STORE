@@ -22,12 +22,16 @@ const BF_TIER_NGN = 25000;
 
 // Delivery zones — keys are the <select id="cZone"> values in index.html. Fees in NGN.
 const ZONES = {
-  pickup:        { label: 'Self Pickup',           fee: 0 },
-  ibadan:        { label: 'Within Ibadan',         fee: 2000 },
-  lagos:         { label: 'Lagos State',           fee: 4000 },
-  southwest:     { label: 'South West',            fee: 4500 },
-  other:         { label: 'Other Nigerian States', fee: null },  // negotiated later
-  international: { label: 'International',         fee: null },  // quoted later
+  // Labels must match DELIVERY_ZONES in index.html; "(Park drop-off)" tells the
+  // merchant the order goes to the park the customer named in the address field.
+  pickup:        { label: 'Self Pickup',                           fee: 0 },
+  ibadan:        { label: 'Within Ibadan (Door delivery)',         fee: 2000 },
+  lagos:         { label: 'Lagos Mainland (Park drop-off)',        fee: 4000 },
+  lagos_island:  { label: 'Lagos Island (Park drop-off)',          fee: 7000 },
+  southwest:     { label: 'South West (Park drop-off)',            fee: 4500 },
+  other:         { label: 'Other Nigerian States (Park drop-off)', fee: null },  // negotiated later
+  door:          { label: 'Door delivery (outside Ibadan)',        fee: null },  // quoted later
+  international: { label: 'International',                        fee: null },  // quoted later
 };
 
 /* ── Catalog lookup (cached briefly per warm instance) ── */
