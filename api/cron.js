@@ -53,6 +53,7 @@ module.exports = async function handler(req, res) {
       const order = doc.data();
       const orderTime = order.createdAt || order.timestamp;
       if (!order.customerEmail || !orderTime) continue;
+      if (order.paymentMethod === 'free') continue;   // nothing to pay: it waits for the merchant, not the customer
 
       const age       = now - new Date(orderTime).getTime();
       const reminders = order.awaitingReminders || {};

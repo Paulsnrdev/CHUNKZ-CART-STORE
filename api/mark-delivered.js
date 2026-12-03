@@ -6,6 +6,7 @@ const { buildDay0 }  = require('./_lib/emails');
 const { sendEmail }  = require('./_lib/resend');
 const { verifyAdmin } = require('./_lib/admin-auth');
 const { redeemOnPaid } = require('./_lib/promo');
+const { isFakeFreeOrder } = require('./_lib/paystack-orders');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -39,6 +40,10 @@ module.exports = async function handler(req, res) {
     }
 
     const order = orderSnap.data();
+
+    if (isFakeFreeOrder(orderId, order)) {
+      return res.status(409).json({ error: 'This order says it is free, but our server did not price it, so it may be fake. The status was not changed.' });
+    }
     const now   = new Date().toISOString();
     const token = crypto.randomBytes(32).toString('hex');
 

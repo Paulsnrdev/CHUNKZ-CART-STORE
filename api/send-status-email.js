@@ -5,6 +5,7 @@ const { sendEmail }  = require('./_lib/resend');
 const { buildConfirmed, buildProcessing, buildDispatched } = require('./_lib/emails');
 const { verifyAdmin } = require('./_lib/admin-auth');
 const { redeemOnPaid } = require('./_lib/promo');
+const { isFakeFreeOrder } = require('./_lib/paystack-orders');
 
 const BUILDERS = {
   confirmed:  buildConfirmed,
@@ -35,6 +36,10 @@ module.exports = async function handler(req, res) {
 
     const order = orderSnap.data();
 
+    if (isFakeFreeOrder(orderId, order)) {
+      return res.status(409).json({ error: 'This order says it is free, but our server did not price it, so it may be fake. The status was not changed.' });
+    }
+
     // Update order status
     const update = { orderStatus: status };
     if (trackingNumber) update.trackingNumber = trackingNumber;
@@ -54,6 +59,7 @@ module.exports = async function handler(req, res) {
             totalNGN:       order.totalNGN       || order.total || 0,
             trackingNumber: trackingNumber || order.trackingNumber || '',
             deliveryZone:   order.deliveryZone   || '',
+            free:           order.paymentMethod === 'free',
           });
           await sendEmail({ to: order.customerEmail, subject: email.subject, html: email.html });
           await orderRef.update({ [`statusEmailsSent.${status}`]: true });

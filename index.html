@@ -2908,6 +2908,29 @@ function postOrderApi(action, body) {
   }).then(function(r) { return r.json().catch(function() { return {}; }); });
 }
 
+/* A promo code can bring the total to 0. There is nothing to charge, so the order skips payment
+   and waits for the merchant to confirm it. Only the server can accept one (it signs it), so
+   there is no browser fallback. */
+function nothingToPay(total) { return Math.round(Number(total) * 100) <= 0; }
+function freeOrderFailed() {
+  pendingOrder = null;
+  var msg = document.getElementById('payRetryMsg');
+  msg.className     = 'pay-result fail';
+  msg.textContent   = '⚠️ We couldn\'t place your order just now. Your cart is saved, please try again.';
+  msg.style.display = 'block';
+}
+function finishFreeOrder(placed) {
+  var o = pendingOrder;
+  pendingOrder = null;
+  showPaymentSuccess(o.orderRef, false);
+  document.getElementById('moniepointInstructions').style.display = 'none';
+  document.getElementById('successIcon').textContent  = '🎁';
+  document.getElementById('successTitle').textContent = 'Order Received';
+  document.getElementById('successSub').innerHTML     = placed.deliveryTbd
+    ? 'Your code covered your items, so there is nothing to pay now.<br>Our team will contact you about the delivery fee.'
+    : 'Your code covered the full amount, so there is nothing to pay.<br>Our team will confirm your order shortly.';
+}
+
 async function proceedToPayment() {
   // Save the order now (awaiting payment, priced by the server) so it shows on the admin
   // dashboard even if the customer never pays, and charge the server's price. If the server
@@ -2920,6 +2943,9 @@ async function proceedToPayment() {
     if (placed && placed.ok && typeof placed.total === 'number' && placed.currency === pendingOrder.currency) {
       checkoutAmount     = placed.total;
       pendingOrder.total = placed.total;
+      if (placed.free) { finishFreeOrder(placed); return; }
+    } else if (nothingToPay(checkoutAmount)) {
+      freeOrderFailed(); return;
     } else {
       sendWhatsAppNotification(pendingOrder, 'pending');
     }
@@ -3010,6 +3036,9 @@ async function proceedMoniepointTransfer() {
   if (placed && placed.ok && typeof placed.total === 'number') {
     o.total = placed.total;
     o.currency = placed.currency || o.currency;
+    if (placed.free) { pendingOrder = o; finishFreeOrder(placed); return; }
+  } else if (nothingToPay(o.total)) {
+    freeOrderFailed(); return;
   } else {
     // Server unreachable: save it from here (always as awaiting payment); the merchant checks the amount.
     saveOrderToFirestore(o.name, o.email, o.phone, o.address, o.colour, o.desc, o.items, o.total, o.currency, o.deliveryZone, o.deliveryFeeNGN, o.orderRef, 'moniepoint');

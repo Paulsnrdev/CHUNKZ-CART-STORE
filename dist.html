@@ -1293,7 +1293,7 @@ function renderOrdersTable(orders) {
         '<div class="expand-field"><label>Delivery Address</label><p>' + esc(o.deliveryAddress || '—') + '</p></div>' +
         '<div class="expand-field"><label>Email</label><p>' + esc(o.customerEmail || '—') + '</p></div>' +
         '<div class="expand-field"><label>Colour Preference</label><p>' + esc(o.colourPreference || '—') + '</p></div>' +
-        '<div class="expand-field"><label>Payment Method</label><p>' + (o.paymentMethod === 'moniepoint' ? 'Moniepoint Direct Transfer' : 'Paystack') + '</p></div>' +
+        '<div class="expand-field"><label>Payment Method</label><p>' + (o.paymentMethod === 'moniepoint' ? 'Moniepoint Direct Transfer' : o.paymentMethod === 'free' ? 'Nothing to pay (code ' + esc(o.promoCode || '—') + ')' : 'Paystack') + '</p></div>' +
         (o.descriptionNote ? '<div class="expand-field"><label>Note</label><p>' + esc(o.descriptionNote) + '</p></div>' : '') +
       '</div>' +
       '<ul class="item-detail-list">' +
@@ -1596,6 +1596,14 @@ function showOrderMsg(docId, fallbackEl, text, color) {
   if (row) row.style.display = 'table-row';
 }
 
+// The server refuses a change (409) with a reason worth showing.
+async function saveError(resp) {
+  var body = await resp.json().catch(function() { return {}; });
+  var err  = new Error(resp.status === 409 && body.error ? body.error : 'Server error ' + resp.status);
+  err.refused = resp.status === 409 && !!body.error;
+  return err;
+}
+
 async function updateOrderStatus(docId, idx) {
   var selEl   = document.getElementById('sel-' + idx);
   var trackEl = document.getElementById('track-' + idx);
@@ -1640,7 +1648,7 @@ async function updateOrderStatus(docId, idx) {
         headers: { 'Authorization': 'Bearer ' + idTok, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (!resp.ok) throw new Error('Server error ' + resp.status);
+      if (!resp.ok) throw await saveError(resp);
       promoClash = (await resp.json().catch(function() { return {}; })).promoClash || '';
     } else if (status === 'confirmed' || status === 'processing' || status === 'dispatched') {
       var body2 = { orderId: docId, status: status };
@@ -1650,7 +1658,7 @@ async function updateOrderStatus(docId, idx) {
         headers: { 'Authorization': 'Bearer ' + idTok, 'Content-Type': 'application/json' },
         body: JSON.stringify(body2),
       });
-      if (!resp2.ok) throw new Error('Server error ' + resp2.status);
+      if (!resp2.ok) throw await saveError(resp2);
       promoClash = (await resp2.json().catch(function() { return {}; })).promoClash || '';
     } else {
       // awaiting_payment — update status directly, cron handles the reminder email
@@ -1671,9 +1679,9 @@ async function updateOrderStatus(docId, idx) {
       promoClash ? '#b45309' : '#2a9d8f');
 
   } catch(e) {
-    showOrderMsg(docId, msgEl, zoneSaved
+    showOrderMsg(docId, msgEl, zoneSaved && !e.refused
       ? 'Delivery saved, but the status was not. Check your connection, pick the status again and save.'
-      : 'Failed to save. Check your connection.', '#e63946');
+      : e.refused ? e.message : 'Failed to save. Check your connection.', '#e63946');
   }
 }
 

@@ -33,6 +33,7 @@ function buildMessage(o, status) {
   const header = status === 'paid'            ? '✅ PAYMENT CONFIRMED - CHUNKZ (verified with Paystack)'
                : status === 'flagged'         ? '⚠️ PAYMENT PROBLEM - DO NOT DISPATCH - CHUNKZ'
                : status === 'paid_unverified' ? '❓ CUSTOMER SAYS PAID (NOT verified) - check Paystack before dispatch - CHUNKZ'
+               : status === 'free'            ? '🎁 FREE ORDER (code covers the full total) - CHUNKZ'
                : status === 'moniepoint'      ? '💳 MONIEPOINT TRANSFER ORDER - CHUNKZ (Awaiting Transfer)'
                :                                '📋 ORDER PLACED (Awaiting Payment) - CHUNKZ';
   return header + '\n'

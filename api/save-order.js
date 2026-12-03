@@ -192,6 +192,8 @@ async function quote(req, res) {
 //   method 'moniepoint' (default): the server's total is the amount the customer transfers.
 //   method 'paystack': the server's total is what the Paystack popup charges; verify()
 //                      later flips this same order to confirmed once Paystack has the money.
+//   A promo code that brings the total to 0 makes it a 'free' order: nothing to charge, so it
+//   skips payment and waits for the merchant to confirm it (a payment can't prove it's real).
 async function place(req, res) {
   if (guard(req, res, { name: 'order-place', methods: 'POST', max: 60, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -203,20 +205,24 @@ async function place(req, res) {
   const existing = await docRef.get();
   if (existing.exists) {   // a retry of the same checkout
     const e = existing.data();
-    return res.status(200).json({ ok: true, total: e.total, currency: e.currency });
+    return res.status(200).json({ ok: true, total: e.total, currency: e.currency, free: e.paymentMethod === 'free' });
   }
   const priced = await priceOrder(cart);
   if (!priced.ok) return priceError(res, priced);
 
+  const isFree = Math.round(priced.total * 100) <= 0;
+  const method = isFree ? 'free' : isPaystack ? 'paystack' : 'moniepoint';
   const doc = orderDoc(orderRef, priced, customer, {
-    orderStatus: 'awaiting_payment', paymentMethod: isPaystack ? 'paystack' : 'moniepoint',
-    payment: { check: isPaystack ? 'awaiting_paystack' : 'awaiting_transfer', expectedTotal: priced.total, expectedCurrency: priced.currency },
+    orderStatus: 'awaiting_payment', paymentMethod: method,
+    payment: { check: isFree ? 'free' : isPaystack ? 'awaiting_paystack' : 'awaiting_transfer', expectedTotal: priced.total, expectedCurrency: priced.currency },
   });
   // Lets the server confirm the payment later without trusting anything a browser could write.
-  if (isPaystack) doc.payment.quoteSig = quoteSig(orderRef, doc);
+  if (isFree || isPaystack) doc.payment.quoteSig = quoteSig(orderRef, doc);
   await docRef.set(doc);
-  await sendOrderWhatsApp(alertOrder(doc), isPaystack ? 'pending' : 'moniepoint').catch(() => {});
-  return res.status(200).json({ ok: true, total: priced.total, currency: priced.currency });
+  const note = isFree ? 'Nothing to pay: code ' + (priced.promoCode || '-') + ' covers it' +
+    (priced.deliveryTbd ? ', but delivery is NOT included' : '') + '. Confirm it on the dashboard.' : '';
+  await sendOrderWhatsApp(alertOrder(doc, note), isFree ? 'free' : isPaystack ? 'pending' : 'moniepoint').catch(() => {});
+  return res.status(200).json({ ok: true, total: priced.total, currency: priced.currency, free: isFree, deliveryTbd: priced.deliveryTbd });
 }
 
 // POST ?action=verify — called after the Paystack popup reports success. Checks with

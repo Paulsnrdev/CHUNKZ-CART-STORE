@@ -549,7 +549,7 @@ ${ctaButton('COMPLETE YOUR ORDER &rarr;', SITE_URL)}
 }
 
 // ── Confirmed ─────────────────────────────────────────────────────────────────
-function buildConfirmed({ customerName, orderRef, items, totalNGN, deliveryZone }) {
+function buildConfirmed({ customerName, orderRef, items, totalNGN, deliveryZone, free }) {
   const name = htmlFirst(customerName);
   const parkNote = parkNoteHtml(deliveryZone);
 
@@ -558,7 +558,7 @@ function buildConfirmed({ customerName, orderRef, items, totalNGN, deliveryZone 
   <td class="cp" style="padding:36px 32px 0;">
     <p style="margin:0 0 6px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:#a10606;">CONFIRMED.</p>
     <p style="margin:0 0 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:24px;font-weight:800;color:#ffffff;line-height:1.25;">${name}, your order is confirmed. We&rsquo;ve got you.</p>
-    <p style="margin:0 0 ${parkNote ? 14 : 28}px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">Payment received and order locked in. We&rsquo;ll start getting it ready and keep you posted every step of the way.</p>${parkNote}
+    <p style="margin:0 0 ${parkNote ? 14 : 28}px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">${free ? 'Your code covered your items and your order is locked in.' : 'Payment received and order locked in.'} We&rsquo;ll start getting it ready and keep you posted every step of the way.</p>${parkNote}
   </td>
 </tr>
 

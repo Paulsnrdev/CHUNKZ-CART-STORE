@@ -84,6 +84,12 @@ function hasValidQuote(ref, o) {
   return crypto.timingSafeEqual(Buffer.from(given), Buffer.from(want));
 }
 
+// An unpaid order claiming there is nothing to pay. Real ones are priced and signed by place();
+// a browser can write one too, so the dashboard must not confirm it without this check.
+function isFakeFreeOrder(ref, o) {
+  return o.orderStatus === 'awaiting_payment' && o.paymentMethod === 'free' && !(o.total === 0 && hasValidQuote(ref, o));
+}
+
 /* ── Paystack ── */
 async function paystackVerify(reference, attempts = 3) {
   const secret = process.env.PAYSTACK_SECRET_KEY;
@@ -365,5 +371,5 @@ async function reconcilePaystack(now = Date.now()) {
 }
 
 module.exports = {
-  ORDER_REF, clipStr, orderDoc, alertOrder, quoteSig, settle, sendConfirmedEmail, reconcilePaystack,
+  ORDER_REF, clipStr, orderDoc, alertOrder, quoteSig, isFakeFreeOrder, settle, sendConfirmedEmail, reconcilePaystack,
 };

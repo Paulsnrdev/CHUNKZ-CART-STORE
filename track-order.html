@@ -258,6 +258,11 @@ var STATUS_DESCS = {
   delivered:        'Your order has been delivered. Thank you for shopping with Chunkz!'
 };
 
+var FREE_DESCS = {
+  awaiting_payment: 'Your order has been placed and your code covered your items, so there is nothing to transfer. We will confirm it shortly.',
+  confirmed:        'Your order has been confirmed. Our team will begin processing it shortly.'
+};
+
 // Keep in step with isParkDropOff() in api/_lib/emails.js (old zone names and raw
 // zone keys included, for orders placed before 2 Dec 2026).
 var PARK_ZONES = ['lagos state', 'south west', 'other nigerian states', 'lagos', 'lagos_island', 'southwest', 'other'];
@@ -281,7 +286,8 @@ function renderResult(ref, o) {
 
   // Build timeline
   var isMoniepoint = o.paymentMethod === 'moniepoint';
-  var steps        = isMoniepoint ? STATUS_ORDER_MONIEPOINT : STATUS_ORDER;
+  var isFree       = o.paymentMethod === 'free';   // a promo code covered the items
+  var steps        = isMoniepoint || isFree ? STATUS_ORDER_MONIEPOINT : STATUS_ORDER;
   var status    = o.orderStatus || 'confirmed';
   var statusIdx = steps.indexOf(status);
   if (statusIdx < 0) statusIdx = 0;
@@ -299,7 +305,7 @@ function renderResult(ref, o) {
       trackingHtml = '<div class="tracking-chip">Tracking: ' + escHtml(o.trackingNumber) + '</div>';
     }
 
-    var desc     = STATUS_DESCS[s];
+    var desc     = (isFree && FREE_DESCS[s]) || STATUS_DESCS[s];
     var parkHtml = '';
     if (s === 'dispatched' && isParkDropOff(o.deliveryZone)) {
       desc     = 'Your order has been handed to the courier and is on its way to the park.';
@@ -310,7 +316,7 @@ function renderResult(ref, o) {
     return '<div class="' + cls + '">' +
       '<div class="tl-dot">' + dotInner + '</div>' +
       '<div class="tl-body">' +
-        '<div class="tl-title">' + STATUS_LABELS[s] + '</div>' +
+        '<div class="tl-title">' + (isFree && s === 'awaiting_payment' ? 'Order Received' : STATUS_LABELS[s]) + '</div>' +
         '<div class="tl-desc">' + desc + parkHtml + trackingHtml + '</div>' +
       '</div>' +
     '</div>';
