@@ -80,6 +80,17 @@ async function checkRateLimit(identifier) {
   return false;
 }
 
+// Can this code no longer be used?
+//   usageLimit N     → after N uses
+//   usageLimit null  → made in the dashboard with a blank limit: reusable, never used up
+//                      (even if it once had a limit and was marked redeemed)
+//   no usageLimit    → Day 8 auto code: one use
+function isUsedUp(promo) {
+  if (promo.usageLimit > 0) return (promo.usedCount || 0) >= promo.usageLimit;
+  if (promo.usageLimit === null && promo.manualCode) return false;
+  return !!promo.redeemed;
+}
+
 // Counts one use of a code for one order. Safe to call any number of times for the same order
 // (the server does it when it confirms a Paystack payment, and the browser also reports it):
 // promoRedemptions/<code>__<orderId> records what has been counted. It has no Firestore rule,
@@ -98,7 +109,7 @@ async function redeemCode({ code, orderId, email }) {
     const promo = snap.data();
     // redeemedOrderId: uses counted before the markers existed
     if (marker.exists || promo.redeemedOrderId === orderId) return { result: 'already' };
-    if (!promo.usageLimit && promo.redeemed) return { result: 'used' };
+    if (!promo.usageLimit && isUsedUp(promo)) return { result: 'used' };
 
     let isReferral = false, fuRef = null;
     const cancels = {};
@@ -165,4 +176,4 @@ async function redeemOnPaid(orderSnap) {
   }
 }
 
-module.exports = { createPromo, checkRateLimit, redeemCode, redeemOnPaid, DISC_PCT, EXPIRY_HRS };
+module.exports = { createPromo, checkRateLimit, isUsedUp, redeemCode, redeemOnPaid, DISC_PCT, EXPIRY_HRS };

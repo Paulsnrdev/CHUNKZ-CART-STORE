@@ -9,6 +9,7 @@
 // here too, or real payments will be flagged as underpaid.
 
 const { db } = require('./firebase-admin');
+const { isUsedUp } = require('./promo');
 
 const CURRENCIES = { NGN: 'NG', USD: 'US', GBP: 'GB', CAD: 'CA' };     // currency -> catalog price key
 const RATES      = { NGN: 1, USD: 1375, GBP: 1820, CAD: 975 };          // index.html PROMO_RATES
@@ -109,24 +110,25 @@ function unitPrice(base, ngnRef, mode) {
   return base;
 }
 
-/* ── Promo code (same checks as /api/promo?action=validate; % codes only, like the storefront) ── */
-async function promoPercent(code, subtotalNGN, { lenient, now }) {
-  if (!code) return { pct: 0, code: null };
+/* ── Promo code (same checks as /api/promo?action=validate) ── */
+const NO_PROMO = { pct: 0, fixedNGN: 0, code: null };
+async function findPromo(code, subtotalNGN, { lenient, now }) {
+  if (!code) return NO_PROMO;
   const normalised = String(code).trim().toUpperCase().slice(0, 60);
-  if (!normalised || normalised.includes('/')) return { pct: 0, code: null };
+  if (!normalised || normalised.includes('/')) return NO_PROMO;
   const snap = await db.collection('promoCodes').doc(normalised).get();
-  if (!snap.exists) return { pct: 0, code: null };
+  if (!snap.exists) return NO_PROMO;
   const p = snap.data();
   const grace = lenient ? 2 * 3600 * 1000 : 0;  // a code that expired mid-checkout still honoured
-  if (p.active === false) return { pct: 0, code: null };
-  if (p.startsAt && new Date(p.startsAt).getTime() > now) return { pct: 0, code: null };
-  if (new Date(p.expiresAt).getTime() + grace < now) return { pct: 0, code: null };
+  if (p.active === false) return NO_PROMO;
+  if (p.startsAt && new Date(p.startsAt).getTime() > now) return NO_PROMO;
+  if (new Date(p.expiresAt).getTime() + grace < now) return NO_PROMO;
   if (!lenient) {   // at payment time the code may have just hit its limit from this very order
-    if (p.usageLimit && (p.usedCount || 0) >= p.usageLimit) return { pct: 0, code: null };
-    if (!p.usageLimit && p.redeemed) return { pct: 0, code: null };
+    if (isUsedUp(p)) return NO_PROMO;
   }
-  if (p.minimumOrderNGN && subtotalNGN < p.minimumOrderNGN) return { pct: 0, code: null };
-  return { pct: Number(p.discountPct) || 0, code: normalised };
+  if (p.minimumOrderNGN && subtotalNGN < p.minimumOrderNGN) return NO_PROMO;
+  if (p.type === 'fixed') return { pct: 0, fixedNGN: Math.max(0, Number(p.fixedAmountNGN) || 0), code: normalised };
+  return { pct: Number(p.discountPct) || 0, fixedNGN: 0, code: normalised };
 }
 
 /**
@@ -181,8 +183,11 @@ async function priceOrder(input, opts = {}) {
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const deliveryFeeNGN = zone.fee || 0;
   const deliveryFee = currency === 'NGN' ? deliveryFeeNGN : Math.round(deliveryFeeNGN / RATES[currency]);
-  const promo = await promoPercent(input.promoCode, subtotal * RATES[currency], { lenient: !!opts.lenient, now });
-  const promoDiscount = Math.round(subtotal * promo.pct / 100);
+  const promo = await findPromo(input.promoCode, subtotal * RATES[currency], { lenient: !!opts.lenient, now });
+  // Same sum as getPromoDiscountInCartCurrency() in index.html
+  const promoDiscount = promo.fixedNGN
+    ? Math.min(Math.round(promo.fixedNGN / RATES[currency]), subtotal)
+    : Math.round(subtotal * promo.pct / 100);
   const total = Math.max(0, subtotal + deliveryFee - promoDiscount);
 
   return {

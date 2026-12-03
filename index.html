@@ -1721,7 +1721,7 @@ let checkoutCurrency = 'NGN';
 let customer = {};
 let pendingOrder = null;
 let ipCountry    = null; // cached IP-based country for delivery zone filtering
-let appliedPromo = null; // { code, discountPct, discountAmountNGN, productId, expiresAt }
+let appliedPromo = null; // { code, type, discountPct, fixedAmountNGN, discountAmountNGN, expiresAt }
 const prefilledPromoCode = new URLSearchParams(window.location.search).get('promo') || '';
 
 async function detectDeliveryCountry() {
@@ -2652,7 +2652,7 @@ function updateDeliveryFee() {
     refreshDiscountRow(sym);
   } else {
     document.getElementById('osDeliveryFee').textContent  = 'TBD';
-    document.getElementById('osSummaryTotal').textContent = sym + subtotal.toLocaleString() + ' + delivery';
+    document.getElementById('osSummaryTotal').textContent = sym + Math.max(0, subtotal - getPromoDiscountInCartCurrency()).toLocaleString() + ' + delivery';
     refreshDiscountRow(sym);
   }
   // Paid park zones carry a note too, so every park drop-off is spelled out.
@@ -2677,7 +2677,11 @@ function closeCheckout() {
 const PROMO_RATES = { NGN: 1, USD: 1375, GBP: 1820, CAD: 975 };
 
 function getPromoDiscountInCartCurrency() {
-  if (!appliedPromo || !appliedPromo.discountPct) return 0;
+  if (!appliedPromo) return 0;
+  if (appliedPromo.type === 'fixed') {   // an amount in naira; never more than the items cost
+    return Math.min(Math.round((appliedPromo.fixedAmountNGN || 0) / (PROMO_RATES[cartCurrencyCode()] || 1)), cartTotal());
+  }
+  if (!appliedPromo.discountPct) return 0;
   return Math.round(cartTotal() * appliedPromo.discountPct / 100);
 }
 

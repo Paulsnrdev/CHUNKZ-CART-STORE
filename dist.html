@@ -2107,6 +2107,10 @@ async function savePromoSettings() {
 ═══════════════════════════════════════════════════ */
 function discEsc(s) { return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
+// A blank usage limit is stored as null: reusable. Auto (Day 8) codes have no limit field: one use.
+// Same rule as isUsedUp() in api/_lib/promo.js.
+function discUnlimited(d) { return d.usageLimit === null && (!!d.manualCode || !d.redeemed); }
+
 async function loadDiscountCodes() {
   var tbody = document.getElementById('discBody');
   tbody.innerHTML = '<tr><td colspan="9" class="flw-loading">Loading…</td></tr>';
@@ -2125,14 +2129,14 @@ async function loadDiscountCodes() {
       var statusLabel, statusClass;
       if (d.active === false) { statusLabel = 'Inactive'; statusClass = 'd-used'; }
       else if (d.usageLimit && usedCount >= d.usageLimit) { statusLabel = 'Used up'; statusClass = 'd-used'; }
-      else if (d.redeemed && !d.usageLimit) { statusLabel = 'Used'; statusClass = 'd-used'; }
+      else if (d.redeemed && !d.usageLimit && !discUnlimited(d)) { statusLabel = 'Used'; statusClass = 'd-used'; }
       else if (expires && expires < now) { statusLabel = 'Expired'; statusClass = 'd-expired'; }
       else if (starts && starts > now) { statusLabel = 'Pending'; statusClass = 'd-pending'; }
       else { statusLabel = 'Active'; statusClass = 'd-active'; }
       var typeLabel = d.type === 'fixed' ? 'Fixed ₦' : 'Percentage';
       var valLabel  = d.type === 'fixed' ? '₦' + Number(d.fixedAmountNGN || 0).toLocaleString() : (d.discountPct || 0) + '%';
       var minOrder  = d.minimumOrderNGN ? '₦' + Number(d.minimumOrderNGN).toLocaleString() : '—';
-      var usageStr  = d.usageLimit ? (usedCount + '/' + d.usageLimit) : (usedCount > 0 ? usedCount + '/1' : '0/1');
+      var usageStr  = d.usageLimit ? (usedCount + '/' + d.usageLimit) : discUnlimited(d) ? (usedCount + ' / unlimited') : (usedCount + '/1');
       var expiryStr = expires ? expires.toLocaleDateString() : '—';
       var src = d.manualCode ? '<span style="font-size:10px;color:#4361ee;font-weight:700">Manual</span>' : '<span style="font-size:10px;color:var(--gray-dark)">Auto</span>';
       var redeemedCell;
@@ -2174,6 +2178,7 @@ function editDiscountCode(code) {
   document.getElementById('dcValue').value     = d.type === 'fixed' ? (d.fixedAmountNGN || '') : (d.discountPct || '');
   document.getElementById('dcMinOrder').value  = d.minimumOrderNGN || '';
   document.getElementById('dcUsageLimit').value = d.usageLimit || '';
+  document.getElementById('dcUsageLimit').placeholder = d.usageLimit === undefined ? 'One use' : 'Unlimited';
   var saEl = document.getElementById('dcStartsAt');
   var exEl = document.getElementById('dcExpiresAt');
   saEl.value = ''; saEl.defaultValue = '';
@@ -2192,6 +2197,7 @@ function editDiscountCode(code) {
 
 function cancelDiscEdit() {
   _editingCode = null;
+  document.getElementById('dcUsageLimit').placeholder = 'Unlimited';
   var codeInput = document.getElementById('dcCode');
   codeInput.readOnly = false;
   codeInput.style.opacity = '';
@@ -2241,6 +2247,12 @@ async function saveDiscountCode() {
     data.createdAt = new Date().toISOString();
     data.createdBy = 'admin';
     data.manualCode = true;
+  } else {
+    var was = _discCache[_editingCode] || {};
+    if (data.usageLimit === null) {
+      if (was.usageLimit === undefined) delete data.usageLimit;   // auto code left blank: stays one use
+      else if (was.manualCode) data.redeemed = false;             // made reusable again
+    }
   }
 
   try {

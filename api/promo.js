@@ -1,7 +1,7 @@
 'use strict';
 
 const { db }             = require('./_lib/firebase-admin');
-const { checkRateLimit, redeemCode } = require('./_lib/promo');
+const { checkRateLimit, isUsedUp, redeemCode } = require('./_lib/promo');
 
 const RATES = { NGN: 1, USD: 1375, GBP: 1820, CAD: 975 };
 
@@ -51,10 +51,10 @@ module.exports = async function handler(req, res) {
       if (new Date(promo.expiresAt) < now) {
         return res.status(200).json({ valid: false, message: 'This code has expired.' });
       }
-      if (promo.usageLimit && (promo.usedCount || 0) >= promo.usageLimit) {
+      if (promo.usageLimit && isUsedUp(promo)) {
         return res.status(200).json({ valid: false, message: 'This code has reached its usage limit.' });
       }
-      if (!promo.usageLimit && promo.redeemed) {
+      if (isUsedUp(promo)) {
         return res.status(200).json({ valid: false, message: 'This code has already been used.' });
       }
 
@@ -83,7 +83,9 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({
         valid:            true,
         code:             normalised,
-        discountPct:      promo.discountPct || 0,
+        type:             promo.type === 'fixed' ? 'fixed' : 'percentage',
+        discountPct:      promo.type === 'fixed' ? 0 : promo.discountPct || 0,
+        fixedAmountNGN:   promo.type === 'fixed' ? Number(promo.fixedAmountNGN) || 0 : 0,
         discountAmountNGN,
         expiresAt:        promo.expiresAt,
         message,
