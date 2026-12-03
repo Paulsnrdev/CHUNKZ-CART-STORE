@@ -5,6 +5,7 @@ const { db }         = require('./_lib/firebase-admin');
 const { buildDay0 }  = require('./_lib/emails');
 const { sendEmail }  = require('./_lib/resend');
 const { verifyAdmin } = require('./_lib/admin-auth');
+const { redeemOnPaid } = require('./_lib/promo');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -64,6 +65,8 @@ module.exports = async function handler(req, res) {
 
     await batch.commit();
 
+    const promoClash = await redeemOnPaid(orderSnap);
+
     // Send Day 0 email — best-effort, never block the response
     if (order.customerEmail) {
       try {
@@ -84,7 +87,7 @@ module.exports = async function handler(req, res) {
       console.warn('[mark-delivered] No customerEmail for order', orderId);
     }
 
-    return res.status(200).json({ ok: true });
+    return res.status(200).json({ ok: true, promoClash });
   } catch (err) {
     console.error('[mark-delivered]', err);
     return res.status(500).json({ error: 'Internal server error' });

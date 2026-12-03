@@ -4,6 +4,7 @@ const { db }         = require('./_lib/firebase-admin');
 const { sendEmail }  = require('./_lib/resend');
 const { buildConfirmed, buildProcessing, buildDispatched } = require('./_lib/emails');
 const { verifyAdmin } = require('./_lib/admin-auth');
+const { redeemOnPaid } = require('./_lib/promo');
 
 const BUILDERS = {
   confirmed:  buildConfirmed,
@@ -39,6 +40,8 @@ module.exports = async function handler(req, res) {
     if (trackingNumber) update.trackingNumber = trackingNumber;
     await orderRef.update(update);
 
+    const promoClash = await redeemOnPaid(orderSnap);
+
     // Send status email — best-effort
     if (order.customerEmail) {
       try {
@@ -60,7 +63,7 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    return res.status(200).json({ ok: true });
+    return res.status(200).json({ ok: true, promoClash });
   } catch (err) {
     console.error('[send-status-email]', err);
     return res.status(500).json({ error: 'Internal server error' });

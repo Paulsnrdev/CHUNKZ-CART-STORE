@@ -84,7 +84,7 @@ async function checkRateLimit(identifier) {
 // (the server does it when it confirms a Paystack payment, and the browser also reports it):
 // promoRedemptions/<code>__<orderId> records what has been counted. It has no Firestore rule,
 // so only the server can touch it.
-// @returns {Promise<{result: 'ok'|'already'|'not_found'|'used', isReferral?: boolean}>}
+// @returns {Promise<{result: 'ok'|'already'|'not_found'|'used', isReferral?: boolean, overLimit?: boolean}>}
 async function redeemCode({ code, orderId, email }) {
   const normalised = String(code || '').trim().toUpperCase();
   if (!normalised || normalised.includes('/')) return { result: 'not_found' };
@@ -142,8 +142,27 @@ async function redeemCode({ code, orderId, email }) {
       metadata:  { code: normalised, isReferral, followUpId: promo.followUpId || null },
       createdAt: now,
     });
-    return { result: 'ok', isReferral };
+    return { result: 'ok', isReferral, overLimit: promo.usageLimit > 0 && newUsedCount > promo.usageLimit };
   });
 }
 
-module.exports = { createPromo, checkRateLimit, redeemCode, DISC_PCT, EXPIRY_HRS };
+// Codes on orders placed before this were counted when the order was placed, some without a marker.
+const COUNT_ON_PAYMENT_SINCE = Date.parse('2026-12-03T10:00:00Z');
+
+// The admin marked an order paid (or further along): count its code now. Never throws.
+// Returns the code if another order had already used it up, so the dashboard can say so.
+async function redeemOnPaid(orderSnap) {
+  const order = orderSnap.data();
+  if (!order.promoCode) return null;
+  if (!orderSnap.createTime || orderSnap.createTime.toMillis() < COUNT_ON_PAYMENT_SINCE) return null;
+  try {
+    const r = await redeemCode({ code: order.promoCode, orderId: orderSnap.id, email: order.customerEmail });
+    const clash = r.result === 'used' || !!r.overLimit;
+    return clash && order.orderStatus === 'awaiting_payment' ? String(order.promoCode) : null;
+  } catch (e) {   // the next status change tries again
+    console.error('[promo] redeem on payment failed', orderSnap.id, e.message);
+    return null;
+  }
+}
+
+module.exports = { createPromo, checkRateLimit, redeemCode, redeemOnPaid, DISC_PCT, EXPIRY_HRS };

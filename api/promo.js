@@ -103,6 +103,9 @@ module.exports = async function handler(req, res) {
       const orderSnap = await db.collection('orders').doc(String(orderId)).get();
       if (!orderSnap.exists) return res.status(400).json({ error: 'Invalid order' });
 
+      // Not paid yet (e.g. a Moniepoint transfer): the code counts when the order is marked paid.
+      if (orderSnap.data().orderStatus === 'awaiting_payment') return res.status(200).json({ ok: true, deferred: true });
+
       const r = await redeemCode({ code, orderId: String(orderId), email });
       if (r.result === 'not_found') return res.status(404).json({ error: 'Code not found' });
       if (r.result === 'used')      return res.status(409).json({ error: 'Code already redeemed' });

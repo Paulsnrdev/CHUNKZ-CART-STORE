@@ -3011,7 +3011,7 @@ async function proceedMoniepointTransfer() {
     saveOrderToFirestore(o.name, o.email, o.phone, o.address, o.colour, o.desc, o.items, o.total, o.currency, o.deliveryZone, o.deliveryFeeNGN, o.orderRef, 'moniepoint');
     sendWhatsAppNotification(o, 'moniepoint');
   }
-  if (o.promoCode) redeemPromo(o.promoCode, o.orderRef, o.email);
+  // A promo code counts when the merchant marks the transfer as received (api/_lib/promo.js).
   // Cart intentionally NOT cleared — Moniepoint is a manual transfer,
   // payment is unverified. Cart clears only on confirmed card payment.
 
