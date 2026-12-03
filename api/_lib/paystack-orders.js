@@ -174,8 +174,15 @@ async function settle(orderRef, browser) {
 
   const paidAmount   = d ? Number(d.amount) / 100 : 0;
   const paidCurrency = d ? String(d.currency || '').toUpperCase() : '';
-  const paidAtLeast = (total, currency) => paidCurrency === currency && Number(d.amount) > 0 &&
-                                           Number(d.amount) >= Math.round(total * 100) - 100;
+  // Paystack passes its fee on to customers (dashboard setting), so `amount` includes the fee and
+  // `requested_amount` is what checkout asked for. Only that part pays for the order. On a part
+  // payment it's `amount` that is lower, so take whichever is less.
+  const requested  = d ? Number(d.requested_amount) / 100 : 0;
+  const goodsPaid  = requested > 0 ? Math.min(requested, paidAmount) : paidAmount;
+  const paidLabel  = paidCurrency + ' ' + paidAmount.toLocaleString('en-US') + (goodsPaid < paidAmount
+    ? ' (' + paidCurrency + ' ' + goodsPaid.toLocaleString('en-US') + " for the order, the rest is Paystack's fee)" : '');
+  const paidAtLeast = (total, currency) => paidCurrency === currency && goodsPaid > 0 &&
+                                           Math.round(goodsPaid * 100) >= Math.round(total * 100) - 100;
   // Orders in some currencies are charged in naira (chargeFor); paying in the order's own also counts.
   const { chargeFor } = require('./pricing');
   const covers = (total, currency, agreed) => {
@@ -202,10 +209,10 @@ async function settle(orderRef, browser) {
     note = 'Paystack has no successful payment for this ref (' + (pay.ok ? d.status : pay.error) + '). Check the Paystack dashboard.';
   } else if (!expected) {
     check = 'unpriced';
-    note = 'Paid ' + paidCurrency + ' ' + paidAmount.toLocaleString('en-US') + ' but the server could not price the cart (' + priced.error + '). Check the items by hand.';
+    note = 'Paid ' + paidLabel + ' but the server could not price the cart (' + priced.error + '). Check the items by hand.';
   } else if (!covers(expected.total, expected.currency, useStored ? agreed : null)) {
     check = 'underpaid';
-    note = 'PAID ' + paidCurrency + ' ' + paidAmount.toLocaleString('en-US') + ' but the correct total is ' +
+    note = 'PAID ' + paidLabel + ' but the correct total is ' +
            amountLabel(expected.total, expected.currency) + '. Do not dispatch.';
   } else {
     check = 'ok';
@@ -213,7 +220,7 @@ async function settle(orderRef, browser) {
 
   const payment = {
     check, reference: orderRef, gateway: 'paystack',
-    paidAmount, paidCurrency, paidAt: d && d.paid_at || null,
+    paidAmount, goodsPaid, paidCurrency, paidAt: d && d.paid_at || null,
     expectedTotal: expected ? expected.total : null, expectedCurrency: expected ? expected.currency : null,
     checkedAt: new Date().toISOString(), note,
   };
@@ -238,7 +245,7 @@ async function settle(orderRef, browser) {
         size: clipStr(i && i.size, 20), qty: parseInt(i && i.qty, 10) || 1, price: null, currency: clipStr(c.currency, 3),
       }));
       doc = Object.assign({ orderRef, trackingNumber: '' }, customerFields(customer), {
-        deliveryZone: clipStr(browser ? c.zone : fresh.deliveryZone, 60), deliveryFeeNGN: 0, items, total: paidAmount,
+        deliveryZone: clipStr(browser ? c.zone : fresh.deliveryZone, 60), deliveryFeeNGN: 0, items, total: goodsPaid,
         currency: paidCurrency || clipStr(c.currency, 3),
         totalNGN: 0, promoCode: c.promoCode ? clipStr(c.promoCode, 60) : null, promoDiscountNGN: 0,
         pricedBy: 'unpriced', timestamp: new Date().toISOString(),
