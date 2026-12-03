@@ -2931,6 +2931,22 @@ function finishFreeOrder(placed) {
     : 'Your code covered the full amount, so there is nothing to pay.<br>Our team will confirm your order shortly.';
 }
 
+/* Paystack refuses totals below these. Naira ones go to Moniepoint instead (it is naira only).
+   Same list as PAYSTACK_MIN in api/_lib/pricing.js. */
+var PAYSTACK_MIN = { NGN: 50, USD: 2 };
+function belowPaystackMin(total, currency) {
+  var sub = Math.round(Number(total) * 100);
+  return sub > 0 && sub < (PAYSTACK_MIN[currency] || 0) * 100;
+}
+function amountTooSmall(currency) {
+  pendingOrder = null;
+  var msg = document.getElementById('payRetryMsg');
+  msg.className     = 'pay-result fail';
+  msg.textContent   = '⚠️ This total is below the smallest amount cards can be charged (' +
+    (currency === 'USD' ? '$' : '') + PAYSTACK_MIN[currency] + '). Please add another item, or remove the promo code.';
+  msg.style.display = 'block';
+}
+
 async function proceedToPayment() {
   // Save the order now (awaiting payment, priced by the server) so it shows on the admin
   // dashboard even if the customer never pays, and charge the server's price. If the server
@@ -2944,8 +2960,19 @@ async function proceedToPayment() {
       checkoutAmount     = placed.total;
       pendingOrder.total = placed.total;
       if (placed.free) { finishFreeOrder(placed); return; }
+      if (placed.method === 'moniepoint') {   // too small for Paystack; the server saved it as a transfer
+        var small = pendingOrder;
+        pendingOrder = null;
+        showMoniepointInstructions(small, true);
+        return;
+      }
+    } else if (placed && placed.error === 'below_minimum') {
+      amountTooSmall(checkoutCurrency); return;
     } else if (nothingToPay(checkoutAmount)) {
       freeOrderFailed(); return;
+    } else if (belowPaystackMin(checkoutAmount, checkoutCurrency)) {   // server unreachable
+      if (checkoutCurrency !== 'NGN') { amountTooSmall(checkoutCurrency); return; }
+      return proceedMoniepointTransfer(true);
     } else {
       sendWhatsAppNotification(pendingOrder, 'pending');
     }
@@ -3023,7 +3050,7 @@ function showPaymentSuccess(confirmedRef, verified) {
 /* ═══════════════════════════════════════════════════
    MONIEPOINT DIRECT TRANSFER FLOW
 ═══════════════════════════════════════════════════ */
-async function proceedMoniepointTransfer() {
+async function proceedMoniepointTransfer(tooSmallForPaystack) {
   if (!pendingOrder) return;
   var o = pendingOrder;
   pendingOrder = null;
@@ -3044,6 +3071,10 @@ async function proceedMoniepointTransfer() {
     saveOrderToFirestore(o.name, o.email, o.phone, o.address, o.colour, o.desc, o.items, o.total, o.currency, o.deliveryZone, o.deliveryFeeNGN, o.orderRef, 'moniepoint');
     sendWhatsAppNotification(o, 'moniepoint');
   }
+  showMoniepointInstructions(o, tooSmallForPaystack);
+}
+
+function showMoniepointInstructions(o, tooSmallForPaystack) {
   // A promo code counts when the merchant marks the transfer as received (api/_lib/promo.js).
   // Cart intentionally NOT cleared — Moniepoint is a manual transfer,
   // payment is unverified. Cart clears only on confirmed card payment.
@@ -3054,7 +3085,7 @@ async function proceedMoniepointTransfer() {
 
   document.getElementById('successIcon').textContent  = '📋';
   document.getElementById('successTitle').textContent = 'Order Placed!';
-  document.getElementById('successSub').innerHTML     = 'Please transfer the amount below to our Moniepoint account.<br>Your order will be confirmed once we verify your payment.';
+  document.getElementById('successSub').innerHTML     = (tooSmallForPaystack ? 'This amount is too small for card payment.<br>' : '') + 'Please transfer the amount below to our Moniepoint account.<br>Your order will be confirmed once we verify your payment.';
 
   document.getElementById('successOrderRef').textContent = o.orderRef;
   document.getElementById('successRefBlock').style.display = 'block';

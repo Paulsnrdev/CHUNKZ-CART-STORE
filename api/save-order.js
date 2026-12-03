@@ -6,6 +6,7 @@ const { guard }                       = require('./_lib/guard');
 const { sendOrderWhatsApp, STATUSES } = require('./_lib/whatsapp');
 // Loaded on first use, so the WhatsApp alert and fallback paths never depend on Firebase Admin.
 const priceOrder = (...a) => require('./_lib/pricing').priceOrder(...a);
+const belowPaystackMin = (...a) => require('./_lib/pricing').belowPaystackMin(...a);
 const orders     = () => require('./_lib/firebase-admin').db.collection('orders');
 const { ORDER_REF, orderDoc, alertOrder, quoteSig, settle } = require('./_lib/paystack-orders');
 
@@ -192,25 +193,30 @@ async function quote(req, res) {
 //   method 'moniepoint' (default): the server's total is the amount the customer transfers.
 //   method 'paystack': the server's total is what the Paystack popup charges; verify()
 //                      later flips this same order to confirmed once Paystack has the money.
+//                      A naira total under Paystack's minimum becomes a Moniepoint order instead.
 //   A promo code that brings the total to 0 makes it a 'free' order: nothing to charge, so it
 //   skips payment and waits for the merchant to confirm it (a payment can't prove it's real).
 async function place(req, res) {
   if (guard(req, res, { name: 'order-place', methods: 'POST', max: 60, windowMs: 10 * 60 * 1000, maxBytes: 32 * 1024 })) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const { orderRef, customer, cart } = req.body || {};
-  const isPaystack = (req.body || {}).method === 'paystack';
+  const wantsPaystack = (req.body || {}).method === 'paystack';
   if (!ORDER_REF.test(String(orderRef))) return res.status(400).json({ ok: false, error: 'bad_ref' });
 
   const docRef = orders().doc(orderRef);
   const existing = await docRef.get();
   if (existing.exists) {   // a retry of the same checkout
     const e = existing.data();
-    return res.status(200).json({ ok: true, total: e.total, currency: e.currency, free: e.paymentMethod === 'free' });
+    return res.status(200).json({ ok: true, total: e.total, currency: e.currency, free: e.paymentMethod === 'free', method: e.paymentMethod });
   }
   const priced = await priceOrder(cart);
   if (!priced.ok) return priceError(res, priced);
 
   const isFree = Math.round(priced.total * 100) <= 0;
+  const tooSmall = wantsPaystack && belowPaystackMin(priced.total, priced.currency);
+  // Moniepoint takes naira only, so there is no way to pay a tiny total in another currency.
+  if (tooSmall && priced.currency !== 'NGN') return res.status(400).json({ ok: false, error: 'below_minimum', total: priced.total, currency: priced.currency });
+  const isPaystack = wantsPaystack && !tooSmall;
   const method = isFree ? 'free' : isPaystack ? 'paystack' : 'moniepoint';
   const doc = orderDoc(orderRef, priced, customer, {
     orderStatus: 'awaiting_payment', paymentMethod: method,
@@ -220,9 +226,10 @@ async function place(req, res) {
   if (isFree || isPaystack) doc.payment.quoteSig = quoteSig(orderRef, doc);
   await docRef.set(doc);
   const note = isFree ? 'Nothing to pay: code ' + (priced.promoCode || '-') + ' covers it' +
-    (priced.deliveryTbd ? ', but delivery is NOT included' : '') + '. Confirm it on the dashboard.' : '';
+    (priced.deliveryTbd ? ', but delivery is NOT included' : '') + '. Confirm it on the dashboard.'
+    : tooSmall ? 'Total is too small for Paystack, so the customer was given the Moniepoint details.' : '';
   await sendOrderWhatsApp(alertOrder(doc, note), isFree ? 'free' : isPaystack ? 'pending' : 'moniepoint').catch(() => {});
-  return res.status(200).json({ ok: true, total: priced.total, currency: priced.currency, free: isFree, deliveryTbd: priced.deliveryTbd });
+  return res.status(200).json({ ok: true, total: priced.total, currency: priced.currency, free: isFree, method, deliveryTbd: priced.deliveryTbd });
 }
 
 // POST ?action=verify — called after the Paystack popup reports success. Checks with

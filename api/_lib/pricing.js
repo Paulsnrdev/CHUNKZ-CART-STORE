@@ -35,6 +35,13 @@ const ZONES = {
   international: { label: 'International',                        fee: null },  // quoted later
 };
 
+// The smallest amount Paystack will charge (paystack.com/docs/api, "Supported currency").
+// index.html has the same list.
+const PAYSTACK_MIN = { NGN: 50, USD: 2 };
+function belowPaystackMin(total, currency) {
+  return Math.round(total * 100) > 0 && Math.round(total * 100) < (PAYSTACK_MIN[currency] || 0) * 100;
+}
+
 /* ── Catalog lookup (cached briefly per warm instance) ── */
 let catalogCache = null, catalogAt = 0;
 async function loadCatalog() {
@@ -210,4 +217,4 @@ async function priceOrder(input, opts = {}) {
   };
 }
 
-module.exports = { priceOrder, ZONES, RATES, _test: { entryPrices, findProduct, saleModeAt, unitPrice } };
+module.exports = { priceOrder, belowPaystackMin, PAYSTACK_MIN, ZONES, RATES, _test: { entryPrices, findProduct, saleModeAt, unitPrice } };
