@@ -1,7 +1,7 @@
 'use strict';
 
 const { db }             = require('./_lib/firebase-admin');
-const { checkRateLimit } = require('./_lib/promo');
+const { checkRateLimit, redeemCode } = require('./_lib/promo');
 
 const RATES = { NGN: 1, USD: 1375, GBP: 1820, CAD: 975 };
 
@@ -99,84 +99,15 @@ module.exports = async function handler(req, res) {
     const { code, orderId, email } = req.body || {};
     if (!code || !orderId) return res.status(400).json({ error: 'Missing code or orderId' });
 
-    const normalised = String(code).trim().toUpperCase();
-
     try {
       const orderSnap = await db.collection('orders').doc(String(orderId)).get();
       if (!orderSnap.exists) return res.status(400).json({ error: 'Invalid order' });
 
-      const promoRef = db.collection('promoCodes').doc(normalised);
-      const snap     = await promoRef.get();
-      if (!snap.exists) return res.status(404).json({ error: 'Code not found' });
-
-      const promo = snap.data();
-
-      const newUsedCount = (promo.usedCount || 0) + 1;
-      // null  = admin "unlimited" code  → never mark fully redeemed
-      // undefined = Day 8 auto code     → single-use (mark redeemed after 1st use)
-      // N > 0 = limited admin code      → mark redeemed when count hits limit
-      const limitReached = promo.usageLimit > 0
-        ? newUsedCount >= promo.usageLimit
-        : promo.usageLimit !== null;
-
-      if (!promo.usageLimit && promo.redeemed && promo.redeemedOrderId === orderId) {
-        return res.status(200).json({ ok: true });
-      }
-      if (!promo.usageLimit && promo.redeemed) {
-        return res.status(409).json({ error: 'Code already redeemed' });
-      }
-
-      let isReferral = false;
-      try {
-        const origSnap = await db.collection('orders').doc(promo.followUpId).get();
-        if (origSnap.exists) {
-          const origEmail  = (origSnap.data().customerEmail || '').trim().toLowerCase();
-          const buyerEmail = (email || '').trim().toLowerCase();
-          isReferral = !!(origEmail && buyerEmail && origEmail !== buyerEmail);
-        }
-      } catch (e) {
-        console.error('[promo redeem] referral check failed', e.message);
-      }
-
-      const now   = new Date().toISOString();
-      const batch = db.batch();
-
-      const redemptionUpdate = {
-        usedCount:       newUsedCount,
-        redeemedAt:      now,
-        redeemedByEmail: email   || null,
-        redeemedOrderId: orderId,
-        isReferral,
-      };
-      if (limitReached) redemptionUpdate.redeemed = true;
-      batch.update(promoRef, redemptionUpdate);
-
-      if (promo.followUpId) {
-        try {
-          const fuRef  = db.collection('followUps').doc(promo.followUpId);
-          const fuSnap = await fuRef.get();
-          if (fuSnap.exists) {
-            const fu      = fuSnap.data();
-            const cancels = {};
-            if (fu.day3 === 'pending') cancels.day3 = 'cancelled';
-            if (fu.day6 === 'pending') cancels.day6 = 'cancelled';
-            if (fu.day8 === 'pending') cancels.day8 = 'cancelled';
-            if (Object.keys(cancels).length > 0) batch.update(fuRef, cancels);
-          }
-        } catch (e) {
-          console.error('[promo redeem] followUp cancel failed', e.message);
-        }
-      }
-
-      batch.set(db.collection('events').doc(), {
-        orderId,
-        type:      'upsell_purchased',
-        metadata:  { code: normalised, isReferral, followUpId: promo.followUpId || null },
-        createdAt: now,
-      });
-
-      await batch.commit();
-      return res.status(200).json({ ok: true, isReferral });
+      const r = await redeemCode({ code, orderId: String(orderId), email });
+      if (r.result === 'not_found') return res.status(404).json({ error: 'Code not found' });
+      if (r.result === 'used')      return res.status(409).json({ error: 'Code already redeemed' });
+      if (r.result === 'already')   return res.status(200).json({ ok: true });
+      return res.status(200).json({ ok: true, isReferral: r.isReferral });
     } catch (err) {
       console.error('[promo redeem]', err);
       return res.status(500).json({ error: 'Server error' });

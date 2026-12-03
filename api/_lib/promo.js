@@ -80,4 +80,70 @@ async function checkRateLimit(identifier) {
   return false;
 }
 
-module.exports = { createPromo, checkRateLimit, DISC_PCT, EXPIRY_HRS };
+// Counts one use of a code for one order. Safe to call any number of times for the same order
+// (the server does it when it confirms a Paystack payment, and the browser also reports it):
+// promoRedemptions/<code>__<orderId> records what has been counted. It has no Firestore rule,
+// so only the server can touch it.
+// @returns {Promise<{result: 'ok'|'already'|'not_found'|'used', isReferral?: boolean}>}
+async function redeemCode({ code, orderId, email }) {
+  const normalised = String(code || '').trim().toUpperCase();
+  if (!normalised || normalised.includes('/')) return { result: 'not_found' };
+  const promoRef  = db.collection('promoCodes').doc(normalised);
+  const markerRef = db.collection('promoRedemptions').doc(normalised + '__' + orderId);
+
+  return db.runTransaction(async tx => {
+    const marker = await tx.get(markerRef);
+    const snap   = await tx.get(promoRef);
+    if (!snap.exists) return { result: 'not_found' };
+    const promo = snap.data();
+    // redeemedOrderId: uses counted before the markers existed
+    if (marker.exists || promo.redeemedOrderId === orderId) return { result: 'already' };
+    if (!promo.usageLimit && promo.redeemed) return { result: 'used' };
+
+    let isReferral = false, fuRef = null;
+    const cancels = {};
+    if (promo.followUpId) {
+      const origSnap = await tx.get(db.collection('orders').doc(promo.followUpId));
+      if (origSnap.exists) {
+        const origEmail  = (origSnap.data().customerEmail || '').trim().toLowerCase();
+        const buyerEmail = (email || '').trim().toLowerCase();
+        isReferral = !!(origEmail && buyerEmail && origEmail !== buyerEmail);
+      }
+      fuRef = db.collection('followUps').doc(promo.followUpId);
+      const fuSnap = await tx.get(fuRef);
+      if (fuSnap.exists) {
+        ['day3', 'day6', 'day8'].forEach(k => { if (fuSnap.data()[k] === 'pending') cancels[k] = 'cancelled'; });
+      }
+    }
+
+    const now          = new Date().toISOString();
+    const newUsedCount = (promo.usedCount || 0) + 1;
+    // null  = admin "unlimited" code  → never mark fully redeemed
+    // undefined = Day 8 auto code     → single-use (mark redeemed after 1st use)
+    // N > 0 = limited admin code      → mark redeemed when count hits limit
+    const limitReached = promo.usageLimit > 0
+      ? newUsedCount >= promo.usageLimit
+      : promo.usageLimit !== null;
+
+    const update = {
+      usedCount:       newUsedCount,
+      redeemedAt:      now,
+      redeemedByEmail: email || null,
+      redeemedOrderId: orderId,
+      isReferral,
+    };
+    if (limitReached) update.redeemed = true;
+    tx.update(promoRef, update);
+    tx.set(markerRef, { code: normalised, orderId, createdAt: now });
+    if (Object.keys(cancels).length > 0) tx.update(fuRef, cancels);
+    tx.set(db.collection('events').doc(), {
+      orderId,
+      type:      'upsell_purchased',
+      metadata:  { code: normalised, isReferral, followUpId: promo.followUpId || null },
+      createdAt: now,
+    });
+    return { result: 'ok', isReferral };
+  });
+}
+
+module.exports = { createPromo, checkRateLimit, redeemCode, DISC_PCT, EXPIRY_HRS };

@@ -223,6 +223,7 @@ async function settle(orderRef, browser) {
     }
     if (check === 'ok') {
       doc.confirmEmailPending = true;   // cleared once the customer's confirmation email is out
+      if (doc.promoCode) doc.promoRedeemPending = true;   // cleared once the code's use is counted
     } else {
       doc.descriptionNote = ('⚠️ PAYMENT CHECK: ' + note + (doc.descriptionNote ? '\n\n' + doc.descriptionNote : '')).slice(0, 2000);
     }
@@ -247,6 +248,7 @@ async function settle(orderRef, browser) {
     await Promise.all([
       sendOrderWhatsApp(alertOrder(result.doc, check === 'ok' ? '' : note), check === 'ok' ? 'paid' : 'flagged').catch(() => {}),
       check === 'ok' ? sendConfirmedEmail(orderRef) : null,
+      check === 'ok' ? redeemOrderPromo(orderRef, result.doc) : null,
     ]);
   }
   return result;
@@ -293,6 +295,23 @@ async function sendConfirmedEmail(orderRef) {
   }
 }
 
+/* ── Promo code used on the order ── */
+// Counts it here, so it doesn't depend on the customer's browser coming back. Never throws;
+// if it fails, promoRedeemPending stays on and the cron job retries (each order counts once).
+async function redeemOrderPromo(orderRef, o) {
+  if (!o.promoRedeemPending || !o.promoCode) return 'skipped';
+  try {
+    const { redeemCode } = require('./promo');
+    const r = await redeemCode({ code: o.promoCode, orderId: orderRef, email: o.customerEmail });
+    if (r.result === 'used') console.warn('[paystack] promo code was already used by another order', o.promoCode, orderRef);
+    await orders().doc(orderRef).update({ promoRedeemPending: false });
+    return r.result;
+  } catch (e) {
+    console.error('[paystack] promo redeem failed, will retry', orderRef, e.message);
+    return 'failed';
+  }
+}
+
 /* ── Cron ── */
 async function eachLimited(list, workers, fn) {
   let next = 0;
@@ -302,7 +321,7 @@ async function eachLimited(list, workers, fn) {
 }
 
 // Finds Paystack orders that were paid but never confirmed (the customer closed the page, or
-// Paystack was slow), then retries confirmation emails that didn't go out.
+// Paystack was slow), then retries confirmation emails and promo codes that didn't go through.
 async function reconcilePaystack(now = Date.now()) {
   const out = { checked: 0, confirmed: 0, flagged: 0, errors: 0, emailsRetried: 0 };
   const stopAt = now + RECONCILE_BUDGET;
@@ -334,6 +353,13 @@ async function reconcilePaystack(now = Date.now()) {
     // Only orders the server confirmed: a browser can set this flag, but not this status.
     if (doc.data().orderStatus === 'awaiting_payment') return;
     if (await sendConfirmedEmail(doc.id) === 'sent') out.emailsRetried++;
+  });
+
+  const promos = await orders().where('promoRedeemPending', '==', true).get();
+  await eachLimited(promos.docs.slice(0, 20), 3, async doc => {
+    if (Date.now() > stopAt + 5000) return;
+    if (doc.data().orderStatus === 'awaiting_payment') return;
+    await redeemOrderPromo(doc.id, doc.data());
   });
   return out;
 }
