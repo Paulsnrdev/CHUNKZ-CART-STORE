@@ -1009,6 +1009,7 @@
           <span>Total</span>
           <span id="osSummaryTotal"></span>
         </div>
+        <div class="os-delivery-note" id="osChargeNote" style="display:none"></div>
       </div>
       <div class="err-box" id="formErr" style="display:none"></div>
       <form id="checkoutForm" onsubmit="submitOrder(event)">
@@ -1060,14 +1061,14 @@
           <label>Payment Method <span class="req">*</span></label>
           <div class="pay-method-group">
             <label class="pay-method-card">
-              <input type="radio" name="payMethod" value="paystack" checked>
+              <input type="radio" name="payMethod" value="paystack" checked onchange="refreshChargeNote()">
               <span>
                 <span class="pmc-title">Pay with Card / Bank Transfer</span>
                 <span class="pmc-sub">Visa, Mastercard, USSD &amp; more — powered by Paystack</span>
               </span>
             </label>
             <label class="pay-method-card">
-              <input type="radio" name="payMethod" value="moniepoint">
+              <input type="radio" name="payMethod" value="moniepoint" onchange="refreshChargeNote()">
               <span>
                 <span class="pmc-title">Direct Bank Transfer</span>
                 <span class="pmc-sub">Send directly to our Moniepoint account · NGN only</span>
@@ -2551,6 +2552,31 @@ function renderCheckoutItems() {
       '<span>' + sym + (i.price * i.qty).toLocaleString() + '</span></div>';
   }).join('') + (hasXXL ? '<div style="font-size:11px;color:#888;margin-top:6px">* XXL size includes a size surcharge</div>' : '');
   document.getElementById('osSummaryTotal').textContent = sym + cartTotal().toLocaleString();
+  refreshChargeNote();
+}
+
+/* Card payments in these currencies are taken in naira at these fixed rates. Same list as CHARGE_IN_NGN in api/_lib/pricing.js. */
+var CHARGE_IN_NGN = { USD: 1375, GBP: 1820, CAD: 970 };
+function chargeFor(total, currency) {
+  var rate = CHARGE_IN_NGN[currency];
+  return rate ? { total: Math.round(total * rate), currency: 'NGN' } : { total: total, currency: currency };
+}
+// Tells the customer, before they pay, how much naira they will be charged or asked to transfer.
+function refreshChargeNote() {
+  var el = document.getElementById('osChargeNote');
+  if (!el) return;
+  var cur    = cart.length ? cartCurrencyCode() : 'NGN';
+  var method = document.querySelector('input[name="payMethod"]:checked');
+  var total  = Math.max(0, cartTotal() + getDeliveryFeeInCartCurrency() - getPromoDiscountInCartCurrency());
+  var charge = chargeFor(total, cur);
+  var show   = charge.currency !== cur && charge.total > 0;
+  el.style.display = show ? 'block' : 'none';
+  if (show) {
+    el.innerHTML = method && method.value === 'moniepoint'
+      ? 'You\'ll transfer <strong>₦' + charge.total.toLocaleString() + '</strong> to our naira account.'
+      : 'You\'ll be charged <strong>₦' + charge.total.toLocaleString() + '</strong>. Your bank converts this to ' +
+      ({ USD: 'US dollars', GBP: 'pounds', CAD: 'Canadian dollars' }[cur] || cur) + ', so the final amount may differ slightly.';
+  }
 }
 
 function openCheckout() {
@@ -2577,6 +2603,7 @@ function openCheckout() {
   appliedPromo = null;
   var discRow = document.getElementById('osDiscountRow');
   if (discRow) discRow.style.display = 'none';
+  refreshChargeNote();
   var promoMsgEl = document.getElementById('promoMsg');
   if (promoMsgEl) promoMsgEl.style.display = 'none';
 
@@ -2690,6 +2717,7 @@ function refreshDiscountRow(sym) {
   const amtEl  = document.getElementById('osDiscountAmt');
   const codeEl = document.getElementById('osPromoCode');
   if (!row) return;
+  refreshChargeNote();
   const disc = getPromoDiscountInCartCurrency();
   if (appliedPromo && disc > 0) {
     if (codeEl) codeEl.textContent = appliedPromo.code;
@@ -2826,7 +2854,7 @@ async function submitOrder(e) {
     delivery_address:  address || 'Self Pickup',
     order_items:       itemLines,
     order_subtotal:    sym + subtotal.toLocaleString() + ' ' + currCode,
-    order_total:       sym + finalTotal.toLocaleString() + ' ' + currCode,
+    order_total:       sym + finalTotal.toLocaleString() + ' ' + currCode + (CHARGE_IN_NGN[currCode] ? ' (to pay in naira: ₦' + chargeFor(finalTotal, currCode).total.toLocaleString() + ')' : ''),
     promo_code:        appliedPromo ? appliedPromo.code : '',
     promo_discount:    appliedPromo ? (sym + promoDiscount.toLocaleString()) : '',
     // Tells the merchant why item prices are below catalogue; flags orders placed via a ?preview= link
@@ -2943,7 +2971,7 @@ function amountTooSmall(currency) {
   var msg = document.getElementById('payRetryMsg');
   msg.className     = 'pay-result fail';
   msg.textContent   = '⚠️ This total is below the smallest amount cards can be charged (' +
-    (currency === 'USD' ? '$' : '') + PAYSTACK_MIN[currency] + '). Please add another item, or remove the promo code.';
+    (currency === 'USD' ? '$' : '₦') + PAYSTACK_MIN[currency] + '). Please add another item, or remove the promo code.';
   msg.style.display = 'block';
 }
 
@@ -2967,21 +2995,25 @@ async function proceedToPayment() {
         return;
       }
     } else if (placed && placed.error === 'below_minimum') {
-      amountTooSmall(checkoutCurrency); return;
+      amountTooSmall(chargeFor(checkoutAmount, checkoutCurrency).currency); return;
     } else if (nothingToPay(checkoutAmount)) {
       freeOrderFailed(); return;
-    } else if (belowPaystackMin(checkoutAmount, checkoutCurrency)) {   // server unreachable
-      if (checkoutCurrency !== 'NGN') { amountTooSmall(checkoutCurrency); return; }
+    } else if (belowPaystackMin(chargeFor(checkoutAmount, checkoutCurrency).total, chargeFor(checkoutAmount, checkoutCurrency).currency)) {   // server unreachable
+      if (checkoutCurrency !== 'NGN') { amountTooSmall(chargeFor(checkoutAmount, checkoutCurrency).currency); return; }
       return proceedMoniepointTransfer(true);
     } else {
       sendWhatsAppNotification(pendingOrder, 'pending');
     }
   }
+  // What the card is charged: the order's own amount, or its naira value for $, £ and CA$.
+  var charge = (placed && placed.ok && placed.currency === checkoutCurrency && placed.chargeCurrency)
+    ? { total: placed.chargeTotal, currency: placed.chargeCurrency }
+    : chargeFor(checkoutAmount, checkoutCurrency);
   var handler = PaystackPop.setup({
     key:      'pk_live_c4343f7bc190cf95b22f528090eb4d2862c07bae',
     email:    customer.email || 'customer@chunkz.com',
-    amount:   Math.round(checkoutAmount * 100),
-    currency: checkoutCurrency,
+    amount:   Math.round(charge.total * 100),
+    currency: charge.currency,
     ref:      pendingOrder ? pendingOrder.orderRef : 'ORDER-' + Date.now(),
     channels: checkoutCurrency === 'NGN' ? ['card', 'bank', 'ussd', 'bank_transfer'] : ['card'],
     metadata: {
@@ -3080,7 +3112,10 @@ function showMoniepointInstructions(o, tooSmallForPaystack) {
   // payment is unverified. Cart clears only on confirmed card payment.
 
   var sym = { NGN: '₦', USD: '$', GBP: '£', CAD: 'CA$' }[o.currency] || '';
-  document.getElementById('moniepointAmountDisplay').textContent = sym + Number(o.total).toLocaleString() + ' ' + o.currency;
+  var due = chargeFor(Number(o.total), o.currency);   // the Moniepoint account takes naira
+  document.getElementById('moniepointAmountDisplay').textContent = due.currency === o.currency
+    ? sym + Number(o.total).toLocaleString() + ' ' + o.currency
+    : '₦' + due.total.toLocaleString() + ' NGN (' + sym + Number(o.total).toLocaleString() + ')';
   document.getElementById('moniepointInstructions').style.display = 'block';
 
   document.getElementById('successIcon').textContent  = '📋';

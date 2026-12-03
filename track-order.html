@@ -337,7 +337,10 @@ function renderResult(ref, o) {
   document.getElementById('orderItems').innerHTML = itemsHtml ||
     '<div style="font-size:13px;color:#999;padding:8px 0">No item details available.</div>';
   document.getElementById('totalLabel').textContent  = status === 'awaiting_payment' ? 'Order Total' : 'Total Paid';
-  document.getElementById('orderTotal').textContent  = sym + (o.total || 0).toLocaleString() + ' ' + (o.currency || '');
+  // Orders in other currencies are paid in naira.
+  var inNaira = o.payment && o.payment.chargeCurrency === 'NGN' && Number(o.payment.chargeTotal) > 0;
+  document.getElementById('orderTotal').textContent  = sym + (o.total || 0).toLocaleString() + ' ' + (o.currency || '') +
+    (inNaira ? ' (₦' + Number(o.payment.chargeTotal).toLocaleString() + ')' : '');
 }
 
 function escHtml(s) {

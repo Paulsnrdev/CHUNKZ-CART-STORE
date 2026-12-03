@@ -42,6 +42,14 @@ function belowPaystackMin(total, currency) {
   return Math.round(total * 100) > 0 && Math.round(total * 100) < (PAYSTACK_MIN[currency] || 0) * 100;
 }
 
+// Card payments in these currencies are taken in naira at these fixed rates (Paystack can't
+// charge GBP or CAD, and USD needs enabling on the account). Orders keep their own currency and total. index.html has the same list.
+const CHARGE_IN_NGN = { USD: 1375, GBP: 1820, CAD: 970 };
+function chargeFor(total, currency) {
+  const rate = CHARGE_IN_NGN[currency];
+  return rate ? { total: Math.round(total * rate), currency: 'NGN' } : { total, currency };
+}
+
 /* ── Catalog lookup (cached briefly per warm instance) ── */
 let catalogCache = null, catalogAt = 0;
 async function loadCatalog() {
@@ -212,9 +220,9 @@ async function priceOrder(input, opts = {}) {
     promoDiscount,
     promoDiscountNGN: Math.round(promoDiscount * RATES[currency]),
     total,
-    totalNGN: Math.round(total * RATES[currency]),
+    totalNGN: Math.round(total * (CHARGE_IN_NGN[currency] || RATES[currency])),
     salePricing: modes[0].kind === 'bf' ? 'Black Friday' : modes[0].kind === 'site' ? 'Sale ' + modes[0].percent + '%' : '',
   };
 }
 
-module.exports = { priceOrder, belowPaystackMin, PAYSTACK_MIN, ZONES, RATES, _test: { entryPrices, findProduct, saleModeAt, unitPrice } };
+module.exports = { priceOrder, belowPaystackMin, chargeFor, CHARGE_IN_NGN, PAYSTACK_MIN, ZONES, RATES, _test: { entryPrices, findProduct, saleModeAt, unitPrice } };

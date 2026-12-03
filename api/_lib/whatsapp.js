@@ -43,7 +43,8 @@ function buildMessage(o, status) {
     + 'Phone: '    + clip(o.phone, 40)         + '\n'
     + 'Address: '  + clip(o.address, 400)      + '\n'
     + 'Zone: '     + clip(o.deliveryZone, 120) + '\n'
-    + 'Total: '    + clip(o.currency, 8) + ' ' + Number(o.total || 0).toLocaleString('en-US') + '\n'
+    + 'Total: '    + clip(o.currency, 8) + ' ' + Number(o.total || 0).toLocaleString('en-US')
+      + (o.chargeTotal && o.chargeCurrency ? ' (charged as ' + clip(o.chargeCurrency, 8) + ' ' + Number(o.chargeTotal).toLocaleString('en-US') + ')' : '') + '\n'
     + 'Items:\n'   + itemList;
 }
 

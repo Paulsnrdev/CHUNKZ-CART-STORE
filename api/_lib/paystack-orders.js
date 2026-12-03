@@ -65,7 +65,15 @@ function alertOrder(doc, note) {
     orderRef: doc.orderRef, name: doc.customerName, phone: doc.customerPhone,
     address: doc.deliveryAddress, deliveryZone: doc.deliveryZone,
     currency: doc.currency, total: doc.total, items: doc.items, paymentNote: note || '',
+    chargeTotal: doc.payment && doc.payment.chargeTotal, chargeCurrency: doc.payment && doc.payment.chargeCurrency,
   };
+}
+
+// "GBP 45 (charged as NGN 81,900)"
+function amountLabel(total, currency) {
+  const c = require('./pricing').chargeFor(total, currency);
+  return currency + ' ' + total.toLocaleString('en-US') +
+    (c.currency !== currency ? ' (charged as ' + c.currency + ' ' + c.total.toLocaleString('en-US') + ')' : '');
 }
 
 /* ── Signed price ── */
@@ -74,7 +82,9 @@ function quoteSig(ref, o) {
   if (!secret) return null;
   const items = (o.items || []).map(i => [i.collection, i.src, i.size, i.qty, i.price]);
   return crypto.createHmac('sha256', secret)
-    .update(JSON.stringify(['chunkz-quote', ref, o.currency, o.total, items])).digest('hex');
+    // The naira amount is signed too, so an order keeps its rate if the rates change before it's paid.
+    .update(JSON.stringify(['chunkz-quote', ref, o.currency, o.total, items].concat(
+      o.payment && o.payment.chargeTotal ? [o.payment.chargeTotal, o.payment.chargeCurrency] : []))).digest('hex');
 }
 
 function hasValidQuote(ref, o) {
@@ -164,13 +174,21 @@ async function settle(orderRef, browser) {
 
   const paidAmount   = d ? Number(d.amount) / 100 : 0;
   const paidCurrency = d ? String(d.currency || '').toUpperCase() : '';
-  const covers = (total, currency) => paidCurrency === currency && Number(d.amount) > 0 &&
-                                      Number(d.amount) >= Math.round(total * 100) - 100;
+  const paidAtLeast = (total, currency) => paidCurrency === currency && Number(d.amount) > 0 &&
+                                           Number(d.amount) >= Math.round(total * 100) - 100;
+  // Orders in some currencies are charged in naira (chargeFor); paying in the order's own also counts.
+  const { chargeFor } = require('./pricing');
+  const covers = (total, currency, agreed) => {
+    const c = agreed || chargeFor(total, currency);
+    return paidAtLeast(c.total, c.currency) || paidAtLeast(total, currency);
+  };
 
   // Price: the one this server signed when the order was placed. If that isn't there, or the
   // payment doesn't cover it, work it out again as it stood when the customer paid.
   const signed = !!before && hasValidQuote(orderRef, before);
-  let priced = null, useStored = signed && (!paid || covers(before.total, before.currency));
+  const agreed = signed && before.payment.chargeTotal
+    ? { total: before.payment.chargeTotal, currency: before.payment.chargeCurrency } : null;
+  let priced = null, useStored = signed && (!paid || covers(before.total, before.currency, agreed));
   if (!useStored) {
     const at = paid ? Date.parse(d.paid_at || d.paidAt || '') : NaN;
     const cart = browser && browser.cart ? browser.cart : cartFromOrder(before);
@@ -185,10 +203,10 @@ async function settle(orderRef, browser) {
   } else if (!expected) {
     check = 'unpriced';
     note = 'Paid ' + paidCurrency + ' ' + paidAmount.toLocaleString('en-US') + ' but the server could not price the cart (' + priced.error + '). Check the items by hand.';
-  } else if (!covers(expected.total, expected.currency)) {
+  } else if (!covers(expected.total, expected.currency, useStored ? agreed : null)) {
     check = 'underpaid';
     note = 'PAID ' + paidCurrency + ' ' + paidAmount.toLocaleString('en-US') + ' but the correct total is ' +
-           expected.currency + ' ' + expected.total.toLocaleString('en-US') + '. Do not dispatch.';
+           amountLabel(expected.total, expected.currency) + '. Do not dispatch.';
   } else {
     check = 'ok';
   }
@@ -199,6 +217,8 @@ async function settle(orderRef, browser) {
     expectedTotal: expected ? expected.total : null, expectedCurrency: expected ? expected.currency : null,
     checkedAt: new Date().toISOString(), note,
   };
+  const charge = useStored && agreed ? agreed : useStored || !expected ? null : chargeFor(expected.total, expected.currency);
+  if (charge && charge.currency !== expected.currency) { payment.chargeTotal = charge.total; payment.chargeCurrency = charge.currency; }
   if (useStored) payment.quoteSig = before.payment.quoteSig;
   const status = check === 'ok' ? 'confirmed' : 'awaiting_payment';
 

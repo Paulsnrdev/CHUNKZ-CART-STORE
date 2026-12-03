@@ -7,6 +7,7 @@ const { sendOrderWhatsApp, STATUSES } = require('./_lib/whatsapp');
 // Loaded on first use, so the WhatsApp alert and fallback paths never depend on Firebase Admin.
 const priceOrder = (...a) => require('./_lib/pricing').priceOrder(...a);
 const belowPaystackMin = (...a) => require('./_lib/pricing').belowPaystackMin(...a);
+const chargeFor        = (...a) => require('./_lib/pricing').chargeFor(...a);
 const orders     = () => require('./_lib/firebase-admin').db.collection('orders');
 const { ORDER_REF, orderDoc, alertOrder, quoteSig, settle } = require('./_lib/paystack-orders');
 
@@ -207,13 +208,16 @@ async function place(req, res) {
   const existing = await docRef.get();
   if (existing.exists) {   // a retry of the same checkout
     const e = existing.data();
-    return res.status(200).json({ ok: true, total: e.total, currency: e.currency, free: e.paymentMethod === 'free', method: e.paymentMethod });
+    const c = chargeFor(e.total, e.currency);
+    return res.status(200).json({ ok: true, total: e.total, currency: e.currency, free: e.paymentMethod === 'free', method: e.paymentMethod,
+                                  chargeTotal: c.total, chargeCurrency: c.currency });
   }
   const priced = await priceOrder(cart);
   if (!priced.ok) return priceError(res, priced);
 
   const isFree = Math.round(priced.total * 100) <= 0;
-  const tooSmall = wantsPaystack && belowPaystackMin(priced.total, priced.currency);
+  const charge = chargeFor(priced.total, priced.currency);   // what the customer actually pays
+  const tooSmall = wantsPaystack && belowPaystackMin(charge.total, charge.currency);
   // Moniepoint takes naira only, so there is no way to pay a tiny total in another currency.
   if (tooSmall && priced.currency !== 'NGN') return res.status(400).json({ ok: false, error: 'below_minimum', total: priced.total, currency: priced.currency });
   const isPaystack = wantsPaystack && !tooSmall;
@@ -223,13 +227,15 @@ async function place(req, res) {
     payment: { check: isFree ? 'free' : isPaystack ? 'awaiting_paystack' : 'awaiting_transfer', expectedTotal: priced.total, expectedCurrency: priced.currency },
   });
   // Lets the server confirm the payment later without trusting anything a browser could write.
+  if (!isFree && charge.currency !== priced.currency) { doc.payment.chargeTotal = charge.total; doc.payment.chargeCurrency = charge.currency; }
   if (isFree || isPaystack) doc.payment.quoteSig = quoteSig(orderRef, doc);
   await docRef.set(doc);
   const note = isFree ? 'Nothing to pay: code ' + (priced.promoCode || '-') + ' covers it' +
     (priced.deliveryTbd ? ', but delivery is NOT included' : '') + '. Confirm it on the dashboard.'
     : tooSmall ? 'Total is too small for Paystack, so the customer was given the Moniepoint details.' : '';
   await sendOrderWhatsApp(alertOrder(doc, note), isFree ? 'free' : isPaystack ? 'pending' : 'moniepoint').catch(() => {});
-  return res.status(200).json({ ok: true, total: priced.total, currency: priced.currency, free: isFree, method, deliveryTbd: priced.deliveryTbd });
+  return res.status(200).json({ ok: true, total: priced.total, currency: priced.currency, free: isFree, method, deliveryTbd: priced.deliveryTbd,
+                                chargeTotal: charge.total, chargeCurrency: charge.currency });
 }
 
 // POST ?action=verify — called after the Paystack popup reports success. Checks with
