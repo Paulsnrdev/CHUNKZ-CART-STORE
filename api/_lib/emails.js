@@ -549,15 +549,16 @@ ${ctaButton('COMPLETE YOUR ORDER &rarr;', SITE_URL)}
 }
 
 // ── Confirmed ─────────────────────────────────────────────────────────────────
-function buildConfirmed({ customerName, orderRef, items, totalNGN }) {
+function buildConfirmed({ customerName, orderRef, items, totalNGN, deliveryZone }) {
   const name = htmlFirst(customerName);
+  const parkNote = parkNoteHtml(deliveryZone);
 
   const bodyRows = `
 <tr>
   <td class="cp" style="padding:36px 32px 0;">
     <p style="margin:0 0 6px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:#a10606;">CONFIRMED.</p>
     <p style="margin:0 0 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:24px;font-weight:800;color:#ffffff;line-height:1.25;">${name}, your order is confirmed. We&rsquo;ve got you.</p>
-    <p style="margin:0 0 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">Payment received and order locked in. We&rsquo;ll start getting it ready and keep you posted every step of the way.</p>
+    <p style="margin:0 0 ${parkNote ? 14 : 28}px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">Payment received and order locked in. We&rsquo;ll start getting it ready and keep you posted every step of the way.</p>${parkNote}
   </td>
 </tr>
 
@@ -620,6 +621,13 @@ function isParkDropOff(deliveryZone) {
   return z.includes('park drop-off') || PARK_ZONES.includes(z);
 }
 
+// Underlined line for the confirmed and dispatched emails; empty for everyone else.
+function parkNoteHtml(deliveryZone) {
+  if (!isParkDropOff(deliveryZone)) return '';
+  return `
+    <p style="margin:0 0 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;font-weight:700;color:#ffffff;line-height:1.6;text-decoration:underline;">Please note: your order will be dropped at the park for you to pick up. It will not be delivered to your home.</p>`;
+}
+
 function buildDispatched({ customerName, orderRef, items, totalNGN, trackingNumber, deliveryZone }) {
   const name = htmlFirst(customerName);
   const item = primaryItem(items);
@@ -629,10 +637,7 @@ function buildDispatched({ customerName, orderRef, items, totalNGN, trackingNumb
   const etaLine = park
     ? 'Your order is on its way. Expect it at the park within the next few days.'
     : 'Your order is on its way. Expect delivery within the next few days.';
-  const parkNote = park
-    ? `
-    <p style="margin:0 0 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;font-weight:700;color:#ffffff;line-height:1.6;text-decoration:underline;">Please note: your order will be dropped at the park for you to pick up. It will not be delivered to your home.</p>`
-    : '';
+  const parkNote = parkNoteHtml(deliveryZone);
 
   const trackingBlock = trackingNumber ? `
 <tr>

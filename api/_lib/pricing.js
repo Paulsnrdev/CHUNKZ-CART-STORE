@@ -133,7 +133,8 @@ async function promoPercent(code, subtotalNGN, { lenient, now }) {
  * Prices an order from the catalog.
  * @param {object} input  { currency, zone, promoCode, items: [{ pid, src, size, qty }] }
  * @param {object} [opts] { lenient: also accept the cheaper of the prices in force now and
- *                          2 hours ago (a sale that ended while the shopper was paying) }
+ *                          2 hours ago (a sale that ended while the shopper was paying);
+ *                          at: price as of this time (ms) instead of now }
  * @returns {Promise<{ok:true, ...}|{ok:false, error:string}>}
  */
 async function priceOrder(input, opts = {}) {
@@ -146,7 +147,7 @@ async function priceOrder(input, opts = {}) {
   if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 50) return { ok: false, error: 'bad_items' };
 
   const [catalog, siteDiscount] = await Promise.all([loadCatalog(), loadSiteDiscount()]);
-  const now = Date.now();
+  const now = opts.at || Date.now();
   const modes = [saleModeAt(now, siteDiscount)];
   if (opts.lenient) modes.push(saleModeAt(now - 2 * 3600 * 1000, siteDiscount));
 

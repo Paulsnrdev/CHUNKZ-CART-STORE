@@ -5,6 +5,7 @@ const { sendEmail } = require('./_lib/resend');
 const { buildDay3, buildDay6, buildDay8 } = require('./_lib/emails');
 const { resolveRecommendation }           = require('./_lib/recommend');
 const { createPromo }                     = require('./_lib/promo');
+const { reconcilePaystack }               = require('./_lib/paystack-orders');
 
 const BUILDERS = { day3: buildDay3, day6: buildDay6, day8: buildDay8 };
 
@@ -31,7 +32,16 @@ module.exports = async function handler(req, res) {
   }
 
   const now     = Date.now();
-  const results = { awaitingPayment: {}, followUps: {} };
+  const results = { paystack: {}, awaitingPayment: {}, followUps: {} };
+
+  // ── 0. Paystack orders that were paid but not confirmed yet ───────────────
+  // First, so nobody who has paid gets a "complete your payment" reminder below.
+  try {
+    results.paystack = await reconcilePaystack(now);
+  } catch (err) {
+    console.error('[cron] paystack fatal:', err);
+    results.paystack = { error: err.message };
+  }
 
   // ── 1. Awaiting-payment reminders ──────────────────────────────────────────
   try {

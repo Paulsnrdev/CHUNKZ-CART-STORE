@@ -1,4 +1,8 @@
 {
+  "functions": {
+    "api/cron.js":       { "maxDuration": 60 },
+    "api/save-order.js": { "maxDuration": 60 }
+  },
   "redirects": [
     { "source": "/dist.html",              "destination": "/bestsite",             "permanent": true },
     { "source": "/contact.html",           "destination": "/contact",           "permanent": true },

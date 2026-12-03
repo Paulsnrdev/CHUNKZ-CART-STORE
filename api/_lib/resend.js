@@ -22,7 +22,8 @@ function htmlToText(html) {
     .trim();
 }
 
-async function sendEmail({ to, subject, html }) {
+// idempotencyKey: Resend sends only one email per key (24 h), so a retry can't send it twice.
+async function sendEmail({ to, subject, html, idempotencyKey, timeoutMs }) {
   if (DRY_RUN) {
     console.log('[DRY_RUN] sendEmail', JSON.stringify({ to, subject, htmlLength: html ? html.length : 0 }));
     return { id: 'dry-run-' + Date.now() };
@@ -33,10 +34,11 @@ async function sendEmail({ to, subject, html }) {
 
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: {
+    headers: Object.assign({
       'Authorization': 'Bearer ' + key,
       'Content-Type': 'application/json',
-    },
+    }, idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     body: JSON.stringify({
       from:     FROM_ADDRESS,
       reply_to: REPLY_TO,

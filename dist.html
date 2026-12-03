@@ -1306,7 +1306,7 @@ function renderOrdersTable(orders) {
         '<div class="su-block">' +
           '<label class="su-zone-label" for="zone-' + idx + '">Delivery</label>' +
           '<select class="su-sel su-zone" id="zone-' + idx + '">' + zoneOptions(o.deliveryZone) + '</select>' +
-          '<div class="su-hint">Arranged door delivery? Change this before saving as Dispatched, so the customer isn\'t told to collect at the park. It doesn\'t change the amount charged.</div>' +
+          '<div class="su-hint">Arranged door delivery? Change this before saving as Confirmed (Moniepoint) or Dispatched, so the customer isn\'t told to collect at the park. It doesn\'t change the amount charged.</div>' +
           '<div class="su-title">Update Order Status</div>' +
           '<div class="su-form">' +
             '<select class="su-sel" id="sel-' + idx + '" onchange="toggleTrackInput(' + idx + ')">' + selOpts + '</select>' +
