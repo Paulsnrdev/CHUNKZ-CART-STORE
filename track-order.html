@@ -90,6 +90,7 @@
     .tl-done .tl-title,.tl-active .tl-title{color:var(--black)}
     .tl-desc{font-size:12px;color:var(--gray-dark);margin-top:4px;line-height:1.6;display:none}
     .tl-done .tl-desc,.tl-active .tl-desc{display:block}
+    .park-note{margin-top:6px;font-weight:700;color:var(--black);text-decoration:underline;text-underline-offset:2px}
     .tracking-chip{display:inline-flex;align-items:center;gap:6px;margin-top:8px;background:#0a0a0a;color:#fff;padding:6px 13px;border-radius:16px;font-size:12px;font-family:monospace;font-weight:700;letter-spacing:1px}
 
     /* Items section */
@@ -257,6 +258,14 @@ var STATUS_DESCS = {
   delivered:        'Your order has been delivered. Thank you for shopping with Chunkz!'
 };
 
+// Keep in step with isParkDropOff() in api/_lib/emails.js (old zone names and raw
+// zone keys included, for orders placed before 2 Dec 2026).
+var PARK_ZONES = ['lagos state', 'south west', 'other nigerian states', 'lagos', 'lagos_island', 'southwest', 'other'];
+function isParkDropOff(deliveryZone) {
+  var z = String(deliveryZone || '').trim().toLowerCase();
+  return z.indexOf('park drop-off') !== -1 || PARK_ZONES.indexOf(z) !== -1;
+}
+
 function renderResult(ref, o) {
   var sym = { NGN:'₦', USD:'$', GBP:'£', CAD:'CA$' }[o.currency] || '';
 
@@ -290,11 +299,19 @@ function renderResult(ref, o) {
       trackingHtml = '<div class="tracking-chip">Tracking: ' + escHtml(o.trackingNumber) + '</div>';
     }
 
+    var desc     = STATUS_DESCS[s];
+    var parkHtml = '';
+    if (s === 'dispatched' && isParkDropOff(o.deliveryZone)) {
+      desc     = 'Your order has been handed to the courier and is on its way to the park.';
+      // Only while it is in transit: once delivered, the instruction is out of date.
+      if (isActive) parkHtml = '<div class="park-note">Please note: your order will be dropped at the park for you to pick up. It will not be delivered to your home.</div>';
+    }
+
     return '<div class="' + cls + '">' +
       '<div class="tl-dot">' + dotInner + '</div>' +
       '<div class="tl-body">' +
         '<div class="tl-title">' + STATUS_LABELS[s] + '</div>' +
-        '<div class="tl-desc">' + STATUS_DESCS[s] + trackingHtml + '</div>' +
+        '<div class="tl-desc">' + desc + parkHtml + trackingHtml + '</div>' +
       '</div>' +
     '</div>';
   }).join('');

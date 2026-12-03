@@ -204,6 +204,9 @@
     .su-track:focus{border-color:var(--black)}
     .su-save{background:var(--black);color:#fff;border:none;padding:7px 16px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;transition:background .2s;white-space:nowrap}
     .su-save:hover{background:#222}
+    .su-zone-label{display:block;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--gray-dark);margin:0 0 8px}
+    .su-zone{max-width:100%}
+    .su-hint{font-size:11px;color:var(--gray-dark);margin:6px 0 14px;line-height:1.5}
     .su-msg{font-size:11px;margin-top:6px}
     .su-delete{margin-top:10px;background:none;border:1.5px solid #fca5a5;color:var(--accent);padding:6px 14px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;transition:background .2s,color .2s}
     .su-delete:hover{background:var(--accent);color:#fff}
@@ -1301,13 +1304,16 @@ function renderOrdersTable(orders) {
       '</ul>' +
       (docId ? (
         '<div class="su-block">' +
+          '<label class="su-zone-label" for="zone-' + idx + '">Delivery</label>' +
+          '<select class="su-sel su-zone" id="zone-' + idx + '">' + zoneOptions(o.deliveryZone) + '</select>' +
+          '<div class="su-hint">Arranged door delivery? Change this before saving as Dispatched, so the customer isn\'t told to collect at the park. It doesn\'t change the amount charged.</div>' +
           '<div class="su-title">Update Order Status</div>' +
           '<div class="su-form">' +
             '<select class="su-sel" id="sel-' + idx + '" onchange="toggleTrackInput(' + idx + ')">' + selOpts + '</select>' +
             '<input type="text" class="su-track" id="track-' + idx + '" placeholder="Courier tracking number" value="' + esc(o.trackingNumber || '') + '" style="display:' + showTrack + '">' +
             '<button class="su-save" onclick="updateOrderStatus(\'' + docId + '\',' + idx + ');event.stopPropagation()">Save</button>' +
           '</div>' +
-          '<div class="su-msg" id="msg-' + idx + '"></div>' +
+          '<div class="su-msg" id="msg-' + idx + '" data-order="' + docId + '"></div>' +
           '<button class="su-delete" onclick="deleteOrder(\'' + docId + '\',' + idx + ');event.stopPropagation()">🗑 Delete Order</button>' +
         '</div>' +
         (statusStr === 'delivered' ? (
@@ -1544,14 +1550,66 @@ function toggleTrackInput(idx) {
   trackEl.style.display = (sel.value === 'dispatched' || sel.value === 'delivered') ? 'block' : 'none';
 }
 
+// Same labels as DELIVERY_ZONES in index.html and ZONES in api/_lib/pricing.js.
+var ORDER_ZONES = [
+  'Self Pickup',
+  'Within Ibadan (Door delivery)',
+  'Lagos Mainland (Park drop-off)',
+  'Lagos Island (Park drop-off)',
+  'South West (Park drop-off)',
+  'Other Nigerian States (Park drop-off)',
+  'Door delivery (outside Ibadan)',
+  'International'
+];
+
+function zoneOptions(current) {
+  current = String(current || '');
+  var opts = '';
+  if (ORDER_ZONES.indexOf(current) === -1) {
+    // Older orders keep their original zone name until someone changes it here.
+    opts = '<option value="' + esc(current) + '" selected>' + (current ? esc(current) + ' (older order)' : '— Not recorded —') + '</option>';
+  }
+  return opts + ORDER_ZONES.map(function(z) {
+    return '<option value="' + esc(z) + '"' + (z === current ? ' selected' : '') + '>' + esc(z) + '</option>';
+  }).join('');
+}
+
+// What a <select> or <input> showed when the row was drawn.
+function drawnValue(el) {
+  if (!el) return '';
+  if (el.tagName !== 'SELECT') return el.defaultValue.trim();
+  var opts = Array.prototype.slice.call(el.options);
+  var drawn = opts.filter(function(o) { return o.defaultSelected; })[0] || opts[0];
+  return drawn ? drawn.value : '';
+}
+
+// Saving an order redraws the table and closes its row, so find the order's
+// current row again before showing the result.
+function showOrderMsg(docId, fallbackEl, text, color) {
+  var el = Array.prototype.filter.call(document.querySelectorAll('.su-msg[data-order]'), function(m) {
+    return m.getAttribute('data-order') === docId;
+  })[0] || fallbackEl;
+  el.textContent   = text;
+  el.style.color   = color;
+  el.style.display = 'block';
+  var row = el.closest('.expand-row');
+  if (row) row.style.display = 'table-row';
+}
+
 async function updateOrderStatus(docId, idx) {
   var selEl   = document.getElementById('sel-' + idx);
   var trackEl = document.getElementById('track-' + idx);
+  var zoneEl  = document.getElementById('zone-' + idx);
   var msgEl   = document.getElementById('msg-' + idx);
   if (!selEl || !msgEl) return;
 
-  var status   = selEl.value;
-  var tracking = trackEl ? trackEl.value.trim() : '';
+  // Read everything up front: the first save below redraws these fields.
+  var status        = selEl.value;
+  var tracking      = trackEl ? trackEl.value.trim() : '';
+  var zone          = zoneEl ? zoneEl.value : '';
+  var zoneChanged   = !!zoneEl && zone !== drawnValue(zoneEl);
+  var statusTouched = status !== drawnValue(selEl) || tracking !== drawnValue(trackEl);
+  var zoneSaved     = false;
 
   msgEl.textContent   = 'Saving…';
   msgEl.style.color   = '#666';
@@ -1560,6 +1618,18 @@ async function updateOrderStatus(docId, idx) {
   try {
     var idTok = await getIdToken();
     if (!idTok) throw new Error('Not authenticated');
+
+    // Delivery first: the dispatched email reads it from the order. If this fails
+    // we stop here, so no email goes out with the wrong delivery message.
+    if (zoneChanged) {
+      await firebase.firestore().collection('orders').doc(docId).update({ deliveryZone: zone });
+      zoneSaved = true;
+      allOrders.forEach(function(o) { if (o._id === docId) o.deliveryZone = zone; });
+      if (!statusTouched) {
+        showOrderMsg(docId, msgEl, 'Delivery updated ✓', '#2a9d8f');
+        return;
+      }
+    }
 
     if (status === 'delivered') {
       var body = { orderId: docId };
@@ -1593,12 +1663,12 @@ async function updateOrderStatus(docId, idx) {
       }
     });
 
-    msgEl.textContent = 'Status updated ✓';
-    msgEl.style.color = '#2a9d8f';
+    showOrderMsg(docId, msgEl, zoneSaved ? 'Delivery and status updated ✓' : 'Status updated ✓', '#2a9d8f');
 
   } catch(e) {
-    msgEl.textContent = 'Failed to save. Check your connection.';
-    msgEl.style.color = '#e63946';
+    showOrderMsg(docId, msgEl, zoneSaved
+      ? 'Delivery saved, but the status was not. Check your connection, pick the status again and save.'
+      : 'Failed to save. Check your connection.', '#e63946');
   }
 }
 

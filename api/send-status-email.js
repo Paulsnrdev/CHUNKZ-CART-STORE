@@ -50,6 +50,7 @@ module.exports = async function handler(req, res) {
             items:          order.items          || [],
             totalNGN:       order.totalNGN       || order.total || 0,
             trackingNumber: trackingNumber || order.trackingNumber || '',
+            deliveryZone:   order.deliveryZone   || '',
           });
           await sendEmail({ to: order.customerEmail, subject: email.subject, html: email.html });
           await orderRef.update({ [`statusEmailsSent.${status}`]: true });

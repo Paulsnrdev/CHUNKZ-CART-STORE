@@ -610,10 +610,29 @@ ${orderSummaryBlock({ items, orderRef, totalNGN })}
 }
 
 // ── Dispatched ────────────────────────────────────────────────────────────────
-function buildDispatched({ customerName, orderRef, items, totalNGN, trackingNumber }) {
+// Everything outside Ibadan is dropped at a park unless door delivery was chosen.
+// Orders placed before 2 Dec 2026 carry the old zone names, and orders the server
+// couldn't price carry the raw zone key. Keep in step with isParkDropOff() in
+// track-order.html.
+const PARK_ZONES = ['lagos state', 'south west', 'other nigerian states', 'lagos', 'lagos_island', 'southwest', 'other'];
+function isParkDropOff(deliveryZone) {
+  const z = String(deliveryZone || '').trim().toLowerCase();
+  return z.includes('park drop-off') || PARK_ZONES.includes(z);
+}
+
+function buildDispatched({ customerName, orderRef, items, totalNGN, trackingNumber, deliveryZone }) {
   const name = htmlFirst(customerName);
   const item = primaryItem(items);
   const productName = escHtml(item.name || item.collection || 'your order');
+
+  const park = isParkDropOff(deliveryZone);
+  const etaLine = park
+    ? 'Your order is on its way. Expect it at the park within the next few days.'
+    : 'Your order is on its way. Expect delivery within the next few days.';
+  const parkNote = park
+    ? `
+    <p style="margin:0 0 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;font-weight:700;color:#ffffff;line-height:1.6;text-decoration:underline;">Please note: your order will be dropped at the park for you to pick up. It will not be delivered to your home.</p>`
+    : '';
 
   const trackingBlock = trackingNumber ? `
 <tr>
@@ -634,7 +653,7 @@ function buildDispatched({ customerName, orderRef, items, totalNGN, trackingNumb
   <td class="cp" style="padding:36px 32px 0;">
     <p style="margin:0 0 6px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:#a10606;">ON ITS WAY.</p>
     <p style="margin:0 0 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:24px;font-weight:800;color:#ffffff;line-height:1.25;">${name}, your <span style="color:#a10606;">${productName}</span> has been dispatched.</p>
-    <p style="margin:0 0 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">Your order is on its way. Expect delivery within the next few days.</p>
+    <p style="margin:0 0 ${park ? 14 : 28}px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">${etaLine}</p>${parkNote}
   </td>
 </tr>
 
