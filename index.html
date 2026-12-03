@@ -2574,7 +2574,7 @@ function refreshChargeNote() {
   if (show) {
     el.innerHTML = method && method.value === 'moniepoint'
       ? 'You\'ll transfer <strong>₦' + charge.total.toLocaleString() + '</strong> to our naira account.'
-      : 'You\'ll be charged <strong>₦' + charge.total.toLocaleString() + '</strong>. Your bank converts this to ' +
+      : 'You\'ll be charged <strong>₦' + charge.total.toLocaleString() + '</strong> plus Paystack’s card fee. Your bank converts this to ' +
       ({ USD: 'US dollars', GBP: 'pounds', CAD: 'Canadian dollars' }[cur] || cur) + ', so the final amount may differ slightly.';
   }
 }
