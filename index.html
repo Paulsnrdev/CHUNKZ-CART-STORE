@@ -1175,7 +1175,9 @@
 
 <!-- FIREBASE: for saving orders to admin dashboard -->
 <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-app-check-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore-compat.js"></script>
+<script src="/app-check.js"></script>
 
 <!-- ══════════════ JAVASCRIPT ══════════════ -->
 <script>
@@ -1199,6 +1201,7 @@ const FIREBASE_CONFIG = {
 const FIREBASE_READY = FIREBASE_CONFIG.apiKey !== 'YOUR_API_KEY';
 if (FIREBASE_READY) {
   firebase.initializeApp(FIREBASE_CONFIG);
+  if (window.chunkzAppCheck) chunkzAppCheck();
 }
 
 var siteDiscount = { active: false, percent: 0, label: '' };

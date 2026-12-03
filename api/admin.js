@@ -5,19 +5,9 @@ const { sendEmail } = require('./_lib/resend');
 const { buildDay0, buildDay3, buildDay6, buildDay8 } = require('./_lib/emails');
 const { resolveRecommendation } = require('./_lib/recommend');
 const { createPromo }           = require('./_lib/promo');
+const { verifyAdmin }           = require('./_lib/admin-auth');
 
 const BUILDERS = { day0: buildDay0, day3: buildDay3, day6: buildDay6, day8: buildDay8 };
-
-function verifyAdminToken(idToken) {
-  if (!idToken) return false;
-  try {
-    const parts   = idToken.split('.');
-    if (parts.length !== 3) return false;
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    const aud     = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-    return aud.includes('chunkz-store');
-  } catch (e) { return false; }
-}
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -27,9 +17,7 @@ module.exports = async function handler(req, res) {
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
-  const authHeader = (req.headers.authorization || '').trim();
-  const idToken    = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  if (!verifyAdminToken(idToken)) return res.status(401).json({ error: 'Unauthorized' });
+  if (!(await verifyAdmin(req))) return res.status(401).json({ error: 'Unauthorized' });
 
   const action = (req.query.action || '').toLowerCase();
 

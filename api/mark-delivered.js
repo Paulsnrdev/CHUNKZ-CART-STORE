@@ -4,21 +4,7 @@ const crypto = require('crypto');
 const { db }         = require('./_lib/firebase-admin');
 const { buildDay0 }  = require('./_lib/emails');
 const { sendEmail }  = require('./_lib/resend');
-
-function verifyAdminToken(idToken) {
-  if (!idToken) return false;
-  try {
-    const parts = idToken.split('.');
-    if (parts.length !== 3) return false;
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    return (
-      payload.aud   === 'chunkz-store' &&
-      payload.email === 'brodahsegunofib@gmail.com'
-    );
-  } catch (e) {
-    return false;
-  }
-}
+const { verifyAdmin } = require('./_lib/admin-auth');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -28,9 +14,7 @@ module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST')   return res.status(405).json({ error: 'Method not allowed' });
 
-  const authHeader = (req.headers.authorization || '').trim();
-  const idToken    = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  if (!idToken || !verifyAdminToken(idToken)) {
+  if (!(await verifyAdmin(req))) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 

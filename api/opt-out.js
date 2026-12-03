@@ -1,6 +1,7 @@
 'use strict';
 
-const { db } = require('./_lib/firebase-admin');
+const { db }                  = require('./_lib/firebase-admin');
+const { guard, isValidToken } = require('./_lib/guard');
 
 const PAGE_SUCCESS = `<!DOCTYPE html>
 <html lang="en">
@@ -52,18 +53,14 @@ const PAGE_ERROR = `<!DOCTYPE html>
 </html>`;
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Cache-Control', 'no-store');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (guard(req, res, { name: 'opt-out', methods: 'GET, POST', max: 10 })) return;
 
   // GET — unsubscribe confirmation page (linked from emails)
   if (req.method === 'GET') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     const { token } = req.query;
-    if (!token) return res.status(400).send(PAGE_ERROR);
+    if (!isValidToken(token)) return res.status(400).send(PAGE_ERROR);
 
     try {
       const snap = await db.collection('followUps').where('token', '==', token).limit(1).get();
@@ -80,6 +77,7 @@ module.exports = async function handler(req, res) {
   if (req.method === 'POST') {
     const { token } = req.body || {};
     if (!token) return res.status(400).json({ error: 'token is required' });
+    if (!isValidToken(token)) return res.status(404).json({ error: 'invalid_token' });
 
     try {
       const snap = await db.collection('followUps').where('token', '==', token).limit(1).get();

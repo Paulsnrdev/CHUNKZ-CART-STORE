@@ -1,17 +1,15 @@
 'use strict';
 
-const { db } = require('./_lib/firebase-admin');
+const { db }                  = require('./_lib/firebase-admin');
+const { guard, isValidToken } = require('./_lib/guard');
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Cache-Control', 'no-store');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (guard(req, res, { name: 'resolve-token', methods: 'GET', max: 30 })) return;
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
   const { token } = req.query;
-  if (!token) return res.status(400).json({ error: 'invalid_token' });
+  if (!isValidToken(token)) return res.status(400).json({ error: 'invalid_token' });
 
   try {
     const snap = await db.collection('followUps').where('token', '==', token).limit(1).get();

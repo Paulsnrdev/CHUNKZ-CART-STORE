@@ -9,8 +9,10 @@
   <link rel="shortcut icon" href="/favicon.png">
   <link rel="apple-touch-icon" href="/favicon.png">
   <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-app-check-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore-compat.js"></script>
+  <script src="/app-check.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <style>
     *{box-sizing:border-box;margin:0;padding:0}
@@ -805,6 +807,7 @@ if (!FIREBASE_READY) {
 } else {
   document.getElementById('setupNotice').style.display = 'none';
   firebase.initializeApp(FIREBASE_CONFIG);
+  if (window.chunkzAppCheck) chunkzAppCheck();
 
   firebase.auth().onAuthStateChanged(function(user) {
     if (user) {

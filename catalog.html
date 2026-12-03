@@ -10,8 +10,10 @@
   <link rel="shortcut icon" href="/favicon.png">
   <link rel="apple-touch-icon" href="/favicon.png">
   <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-app-check-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore-compat.js"></script>
+  <script src="/app-check.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -749,6 +751,7 @@ const FIREBASE_CONFIG = {
   appId:             "1:418094301866:web:a326b6057a1176ea80c6d3"
 };
 firebase.initializeApp(FIREBASE_CONFIG);
+if (window.chunkzAppCheck) chunkzAppCheck();
 const auth     = firebase.auth();
 
 /* ── Theme toggle ── */
@@ -1338,10 +1341,14 @@ function uploadImage(file, storagePath, previewId, placeholderId, changeBtnId, p
       bar.style.transition = 'width 4s ease';
       bar.style.width      = '85%';
 
-      fetch('/api/upload', {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ image: compressed })
+      // The upload API only accepts the signed-in admin, so send the login token.
+      (auth.currentUser ? auth.currentUser.getIdToken() : Promise.reject(new Error('Not signed in — please log in again.')))
+      .then(function(idToken) {
+        return fetch('/api/upload', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
+          body:    JSON.stringify({ image: compressed })
+        });
       })
       .then(function(r) {
         if (!r.ok) return r.text().then(function(t) { throw new Error('Server ' + r.status + ': ' + t.substring(0, 120)); });

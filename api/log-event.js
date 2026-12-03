@@ -1,20 +1,17 @@
 'use strict';
 
-const { db } = require('./_lib/firebase-admin');
+const { db }                  = require('./_lib/firebase-admin');
+const { guard, isValidToken } = require('./_lib/guard');
 
 const ALLOWED = new Set(['upsell_shown', 'upsell_clicked', 'upsell_referred']);
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Cache-Control', 'no-store');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (guard(req, res, { name: 'log-event', methods: 'POST', max: 60, maxBytes: 8 * 1024 })) return;
   if (req.method !== 'POST') return res.status(405).end();
 
   const { token, type, metadata } = req.body || {};
-  if (!token || !type || !ALLOWED.has(type)) return res.status(400).end();
+  if (!isValidToken(token) || !type || !ALLOWED.has(type)) return res.status(400).end();
 
   try {
     const snap = await db.collection('followUps').where('token', '==', String(token)).limit(1).get();

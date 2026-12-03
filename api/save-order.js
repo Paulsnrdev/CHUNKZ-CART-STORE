@@ -354,6 +354,35 @@ async function verify(req, res) {
   return res.status(200).json({ ok: true, status, check, total: doc.total, currency: doc.currency });
 }
 
+/* ── Fallback save ── */
+// Server key first: it still works once App Check is enforced. If that is unavailable, use the
+// public REST API, so this path never depends on Firebase Admin alone. Neither can overwrite an
+// existing order: create() refuses, and the Firestore rules deny a public update.
+async function createOrder(order) {
+  try {
+    await orders().doc(order.orderRef).create(order);
+    return 'ok';
+  } catch (e) {
+    if (e && e.code === 6) return 'exists'; // ALREADY_EXISTS
+    console.error('[save-order] Admin SDK save failed, trying REST:', e && e.message);
+  }
+  const fields = {};
+  for (const [key, val] of Object.entries(order)) fields[key] = toFsValue(val);
+  const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/orders/${order.orderRef}`;
+  try {
+    const r = await fetch(url, {
+      method:  'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ fields })
+    });
+    if (r.ok) return 'ok';
+    console.error('[save-order] Firestore error:', JSON.stringify(await r.json()));
+  } catch (e) {
+    console.error('[save-order] fetch error:', e.message);
+  }
+  return 'failed';
+}
+
 /* ── Handler ── */
 module.exports = async (req, res) => {
   const action = String((req.query && req.query.action) || '');
@@ -368,39 +397,24 @@ module.exports = async (req, res) => {
     return;
   }
 
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  // Each call writes to Firestore and emails the admin. The limit is loose for shared mobile IPs.
+  if (guard(req, res, { name: 'save-order', methods: 'POST', max: 60, windowMs: 10 * 60 * 1000, maxBytes: 100 * 1024 })) return;
   if (req.method !== 'POST')   return res.status(405).json({ error: 'Method not allowed' });
 
   const order = req.body;
   if (!order || !ORDER_REF.test(String(order.orderRef))) return res.status(400).json({ error: 'Missing orderRef' });
+  if (!Array.isArray(order.items) || order.items.length === 0 || order.items.length > 50) {
+    return res.status(400).json({ error: 'Invalid items' });
+  }
   // This fallback takes the browser's word for everything, so it can never mark an order paid.
   order.orderStatus = 'awaiting_payment';
   delete order.payment;
   order.pricedBy = 'browser';
 
   /* Save to Firestore */
-  const fields = {};
-  for (const [key, val] of Object.entries(order)) fields[key] = toFsValue(val);
-  const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/orders/${order.orderRef}`;
-
-  try {
-    const r = await fetch(url, {
-      method:  'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ fields })
-    });
-    const data = await r.json();
-    if (!r.ok) {
-      console.error('[save-order] Firestore error:', JSON.stringify(data));
-      return res.status(500).json({ error: data });
-    }
-  } catch (e) {
-    console.error('[save-order] fetch error:', e.message);
-    return res.status(500).json({ error: e.message });
-  }
+  const saved = await createOrder(order);
+  if (saved === 'exists') return res.status(409).json({ error: 'Order already exists' });
+  if (saved !== 'ok')     return res.status(500).json({ error: 'Could not save order' });
 
   /* Send admin email (fire-and-forget — never block the response) */
   try {
