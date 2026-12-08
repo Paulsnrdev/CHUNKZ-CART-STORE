@@ -1,14 +1,20 @@
 /* ═══════════════════════════════════════════════════
    FIREBASE APP CHECK
    Proves that Firestore requests come from this website
-   (via an invisible reCAPTCHA v3 check), so scripts using the
-   public Firebase config can't read or write the database directly.
+   (via an invisible reCAPTCHA check, no puzzle for shoppers), so
+   scripts using the public Firebase config can't read or write the
+   database directly.
 
-   DORMANT until RECAPTCHA_SITE_KEY below is filled in.
+   Provider: Google Cloud Fraud Defense (reCAPTCHA Enterprise),
+   score-based key "ChunkzCart" in the chunkz-store Cloud project.
+   (Firebase no longer accepts new reCAPTCHA v3 sign-ups.)
+   Free up to 10,000 checks a month; with no billing account Google
+   simply stops answering past that, so check usage before enforcing.
+   Token lifetime is set to 1 day in App Check to keep checks low.
+
    Rollout:
-     1. Firebase console → App Check → register the web app with
-        reCAPTCHA v3 and paste the SITE key (not the secret) below.
-     2. Deploy, then watch App Check → Firestore metrics for 1–2 weeks.
+     1. Registered in Firebase → App Check (done 8 Dec 2026).
+     2. Watch App Check → APIs → Cloud Firestore metrics for 1–2 weeks.
      3. Only when nearly all requests show as "verified", click
         Enforce for Cloud Firestore. Until then nothing is blocked.
 
@@ -16,18 +22,22 @@
    calls chunkzAppCheck() right after firebase.initializeApp().
 ═══════════════════════════════════════════════════ */
 (function () {
-  var RECAPTCHA_SITE_KEY = '';
+  // Public site key: safe to publish. The secret key is not used by this setup.
+  var RECAPTCHA_SITE_KEY = '6LeooEEuAAAAAN0WKzTX622Gv_YoHW1uU6Bcsgrj';
 
   window.chunkzAppCheck = function () {
     if (!RECAPTCHA_SITE_KEY) return;
     try {
-      if (typeof firebase === 'undefined' || !firebase.appCheck) return;
+      if (typeof firebase === 'undefined' || !firebase.appCheck || !firebase.appCheck.ReCaptchaEnterpriseProvider) return;
       // Local testing: prints a debug token in the console to register in the Firebase console.
       // (Never add localhost to the reCAPTCHA key's domains.)
       if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
         self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
       }
-      firebase.appCheck().activate(RECAPTCHA_SITE_KEY, true); // true = keep the token refreshed
+      firebase.appCheck().activate(
+        new firebase.appCheck.ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY),
+        true // keep the token refreshed
+      );
       showRecaptchaNotice();
     } catch (e) {
       console.warn('[app-check] not activated:', e && e.message);
