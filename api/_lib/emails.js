@@ -680,6 +680,73 @@ ${trackingBlock}
 }
 
 // ── Newsletter broadcast ──────────────────────────────────────────────────────
+const NEWSLETTER_TEMPLATES = {
+  new_drop: {
+    label: 'New Drops',
+    accent: '#a10606',
+    headerBg: '#a10606',
+    headerBadge: 'CHUNKZ',
+    defaultEyebrow: 'NEW DROP.',
+    signoff: 'Follow us on Instagram <a href="https://instagram.com/chunkz_thebrand" style="color:#a10606;text-decoration:none;font-weight:700;">@chunkz_thebrand</a> for early previews &amp; fit pics.',
+  },
+  promo: {
+    label: 'Promo / Discount',
+    accent: '#d97706',
+    headerBg: '#a10606',
+    headerBadge: 'CHUNKZ',
+    defaultEyebrow: 'LIMITED OFFER.',
+    signoff: 'Codes don&rsquo;t stick around forever &mdash; grab your size before it&rsquo;s gone.',
+  },
+  new_year: {
+    label: 'New Year',
+    accent: '#c9a227',
+    headerBg: '#141414',
+    headerBadge: 'CHUNKZ',
+    defaultEyebrow: 'HAPPY NEW YEAR.',
+    signoff: 'Here&rsquo;s to bigger fits and better days. Thank you for rocking with Chunkz.',
+  },
+  new_month: {
+    label: 'New Month',
+    accent: '#2a9d8f',
+    headerBg: '#0f1f1d',
+    headerBadge: 'CHUNKZ',
+    defaultEyebrow: 'NEW MONTH.',
+    signoff: 'Wishing you a solid month ahead. Stay sharp, stay Chunkz.',
+  },
+  event: {
+    label: 'Random Events',
+    accent: '#e63946',
+    headerBg: '#a10606',
+    headerBadge: 'CHUNKZ',
+    defaultEyebrow: 'YOU&rsquo;RE INVITED.',
+    signoff: 'Pull up and vibe with the community. Tag <a href="https://instagram.com/chunkz_thebrand" style="color:#e63946;text-decoration:none;font-weight:700;">@chunkz_thebrand</a> if you&rsquo;re coming.',
+  },
+  collab: {
+    label: 'Partnership / Collaboration',
+    accent: '#ffffff',
+    headerBg: '#000000',
+    headerBadge: 'CHUNKZ',
+    defaultEyebrow: 'COLLABORATION.',
+    signoff: 'Two visions, one drop. Follow <a href="https://instagram.com/chunkz_thebrand" style="color:#ffffff;text-decoration:underline;font-weight:700;">@chunkz_thebrand</a> for the full story.',
+  },
+  hiring: {
+    label: 'Role Applications',
+    accent: '#2563eb',
+    headerBg: '#0f172a',
+    headerBadge: 'CHUNKZ',
+    defaultEyebrow: 'WE&rsquo;RE HIRING.',
+    signoff: 'Know someone who&rsquo;d kill this role? Forward this email their way.',
+  },
+  custom: {
+    label: 'Custom',
+    accent: '#a10606',
+    headerBg: '#a10606',
+    headerBadge: 'CHUNKZ',
+    defaultEyebrow: '',
+    signoff: 'Follow us on Instagram <a href="https://instagram.com/chunkz_thebrand" style="color:#a10606;text-decoration:none;font-weight:700;">@chunkz_thebrand</a>.',
+  },
+};
+
 function safeHttpUrl(url) {
   const s = String(url || '').trim();
   if (!s) return '';
@@ -688,43 +755,226 @@ function safeHttpUrl(url) {
   return '';
 }
 
-function buildNewsletter({ subject, preheader, eyebrow, headline, body, ctaLabel, ctaUrl, unsubUrl }) {
-  const safeEyebrow = eyebrow ? escHtml(String(eyebrow).trim()) : '';
+function buildNewsletterHeader({ headerBg, accent, headerBadge, partnerName, template }) {
+  const partner = partnerName ? escHtml(String(partnerName).trim()) : '';
+  const isCollab = template === 'collab' && partner;
+  const isNewYear = template === 'new_year';
+  const borderStyle = isNewYear
+    ? 'border-top:3px solid #c9a227;border-bottom:1px solid #2b2410;'
+    : template === 'collab'
+      ? 'border-bottom:1px solid #2a2a2a;'
+      : '';
+  const label = isCollab
+    ? `<span style="font-family:'Segoe UI',Arial,sans-serif;font-size:19px;font-weight:900;letter-spacing:5px;color:#ffffff;text-transform:uppercase;">CHUNKZ</span><span style="font-family:'Segoe UI',Arial,sans-serif;font-size:15px;font-weight:400;letter-spacing:2px;color:#888888;"> &times; </span><span style="font-family:'Segoe UI',Arial,sans-serif;font-size:19px;font-weight:900;letter-spacing:3px;color:#ffffff;text-transform:uppercase;">${partner}</span>`
+    : `<span style="font-family:'Segoe UI',Arial,sans-serif;font-size:22px;font-weight:900;letter-spacing:7px;color:${isNewYear ? '#e7c966' : '#ffffff'};text-transform:uppercase;">${headerBadge}</span>`;
+  return `
+        <!-- brand header -->
+        <tr>
+          <td bgcolor="${headerBg}" style="${lockBg(headerBg)}${borderStyle}border-radius:10px 10px 0 0;padding:20px 32px;text-align:center;">
+            ${isNewYear ? label : keepWhite(label)}
+          </td>
+        </tr>`;
+}
+
+function buildNewsletter({
+  template,
+  subject,
+  preheader,
+  eyebrow,
+  headline,
+  body,
+  ctaLabel,
+  ctaUrl,
+  imageUrl,
+  promoCode,
+  promoExpiry,
+  eventDate,
+  eventLocation,
+  partnerName,
+  roles,
+  unsubUrl,
+  showUnsub = true,
+}) {
+  const tplKey = Object.prototype.hasOwnProperty.call(NEWSLETTER_TEMPLATES, template) ? template : 'new_drop';
+  const tpl = NEWSLETTER_TEMPLATES[tplKey];
+  const safeEyebrow = eyebrow ? escHtml(String(eyebrow).trim()) : tpl.defaultEyebrow;
   const safeHeadline = headline ? escHtml(String(headline).trim()) : '';
   const paragraphs = String(body || '')
     .split(/\n{2,}/)
     .map(p => p.trim())
     .filter(Boolean)
-    .map(p => `<p style="margin:0 0 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#b0b0b0;line-height:1.7;">${escHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .map(p => `<p style="margin:0 0 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#b8b8b8;line-height:1.7;">${escHtml(p).replace(/\n/g, '<br>')}</p>`)
     .join('');
 
+  const safeImg = safeHttpUrl(imageUrl);
   const safeCtaUrl = safeHttpUrl(ctaUrl);
   const safeCtaLabel = ctaLabel ? escHtml(String(ctaLabel).trim()) : '';
+  const safePromoCode = promoCode ? escHtml(String(promoCode).trim().toUpperCase()) : '';
+  const safePromoExpiry = promoExpiry ? escHtml(String(promoExpiry).trim()) : '';
+  const safeEventDate = eventDate ? escHtml(String(eventDate).trim()) : '';
+  const safeEventLoc = eventLocation ? escHtml(String(eventLocation).trim()) : '';
+  const safeRoles = String(roles || '')
+    .split(/\r?\n/)
+    .map(r => r.trim().replace(/^[-*•]\s*/, ''))
+    .filter(Boolean);
 
-  const bodyRows = `
+  // Template-specific visual hero / detail blocks
+  const imageRow = safeImg ? `
 <tr>
-  <td class="cp" style="padding:36px 32px 0;">
-    ${safeEyebrow ? `<p style="margin:0 0 8px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:#a10606;">${safeEyebrow}</p>` : ''}
-    ${safeHeadline ? `<p style="margin:0 0 18px;font-family:'Segoe UI',Arial,sans-serif;font-size:24px;font-weight:800;color:#ffffff;line-height:1.25;">${safeHeadline}</p>` : ''}
+  <td class="cp" style="padding:0 32px 22px;">
+    <img src="${safeImg}" alt="${safeHeadline || 'Chunkz'}" width="496" style="width:100%;max-width:496px;height:auto;border-radius:8px;display:block;border:1px solid #222222;" />
+  </td>
+</tr>` : '';
+
+  const promoBlock = (tplKey === 'promo' && safePromoCode) ? `
+<tr>
+  <td class="cp" style="padding:0 32px 20px;">
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="background-color:#19140b;border:1.5px dashed ${tpl.accent};border-radius:8px;">
+      <tr>
+        <td align="center" style="padding:18px 20px;">
+          <p style="margin:0 0 6px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:${tpl.accent};">USE CODE AT CHECKOUT</p>
+          <p style="margin:0;font-family:'Courier New',Courier,monospace;font-size:24px;font-weight:900;letter-spacing:4px;color:#ffffff;">${safePromoCode}</p>
+          ${safePromoExpiry ? `<p style="margin:8px 0 0;font-family:'Segoe UI',Arial,sans-serif;font-size:12px;color:#888888;">${safePromoExpiry}</p>` : ''}
+        </td>
+      </tr>
+    </table>
+  </td>
+</tr>` : '';
+
+  const eventBlock = (tplKey === 'event' && (safeEventDate || safeEventLoc)) ? `
+<tr>
+  <td class="cp" style="padding:0 32px 20px;">
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="background-color:#181818;border-left:3px solid ${tpl.accent};border-radius:0 8px 8px 0;">
+      <tr>
+        <td style="padding:16px 18px;">
+          ${safeEventDate ? `<p style="margin:0 0 ${safeEventLoc ? 8 : 0}px;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;color:#e5e5e5;line-height:1.5;"><strong style="color:${tpl.accent};letter-spacing:1.5px;font-size:10px;text-transform:uppercase;display:block;margin-bottom:2px;">WHEN</strong>${safeEventDate}</p>` : ''}
+          ${safeEventLoc ? `<p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;color:#e5e5e5;line-height:1.5;"><strong style="color:${tpl.accent};letter-spacing:1.5px;font-size:10px;text-transform:uppercase;display:block;margin-bottom:2px;">WHERE</strong>${safeEventLoc}</p>` : ''}
+        </td>
+      </tr>
+    </table>
+  </td>
+</tr>` : '';
+
+  const rolesBlock = (tplKey === 'hiring' && safeRoles.length > 0) ? `
+<tr>
+  <td class="cp" style="padding:0 32px 20px;">
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="background-color:#121826;border:1px solid #1e293b;border-radius:8px;">
+      <tr>
+        <td style="padding:14px 18px 8px;border-bottom:1px solid #1e293b;">
+          <p style="margin:0 0 6px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#60a5fa;">OPEN ROLES</p>
+        </td>
+      </tr>
+      ${safeRoles.map((r, i) => `
+      <tr>
+        <td style="padding:11px 18px;${i < safeRoles.length - 1 ? 'border-bottom:1px solid #1e293b;' : ''}font-family:'Segoe UI',Arial,sans-serif;font-size:14px;font-weight:700;color:#ffffff;">
+          &rsaquo;&nbsp;&nbsp;${escHtml(r)}
+        </td>
+      </tr>`).join('')}
+    </table>
+  </td>
+</tr>` : '';
+
+  const decorativeTopRow = tplKey === 'new_year' ? `
+<tr>
+  <td class="cp" align="center" style="padding:28px 32px 0;">
+    <p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:28px;letter-spacing:8px;color:#c9a227;">&#10022; &bull; &#10022;</p>
+  </td>
+</tr>` : tplKey === 'new_month' ? `
+<tr>
+  <td class="cp" style="padding:26px 32px 0;">
+    <table width="44" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr><td height="3" bgcolor="${tpl.accent}" style="${lockBg(tpl.accent)}border-radius:2px;"></td></tr></table>
+  </td>
+</tr>` : '';
+
+  const headlineAlign = tplKey === 'new_year' || tplKey === 'collab' ? 'text-align:center;' : '';
+  const bodyRows = `
+${decorativeTopRow}
+<tr>
+  <td class="cp" style="padding:${decorativeTopRow ? '16px' : '34px'} 32px 0;${headlineAlign}">
+    ${safeEyebrow ? `<p style="margin:0 0 8px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:${tplKey === 'collab' ? '#999999' : tpl.accent};">${safeEyebrow}</p>` : ''}
+    ${safeHeadline ? `<p style="margin:0 0 18px;font-family:'Segoe UI',Arial,sans-serif;font-size:25px;font-weight:900;color:#ffffff;line-height:1.25;">${safeHeadline}</p>` : ''}
+  </td>
+</tr>
+${imageRow}
+<tr>
+  <td class="cp" style="padding:0 32px;${tplKey === 'new_year' ? 'text-align:center;' : ''}">
     ${paragraphs}
   </td>
 </tr>
+${promoBlock}
+${eventBlock}
+${rolesBlock}
 ${safeCtaUrl && safeCtaLabel ? ctaButton(safeCtaLabel + ' &rarr;', safeCtaUrl) : ''}
 <tr>
-  <td class="cp" style="padding:22px 32px 0;">
-    <p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;color:#555555;line-height:1.6;">Follow us on Instagram <a href="https://instagram.com/chunkz_thebrand" style="color:#a10606;text-decoration:none;font-weight:700;">@chunkz_thebrand</a> for early previews.</p>
+  <td class="cp" style="padding:24px 32px 0;${headlineAlign}">
+    <p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;color:#666666;line-height:1.6;">${tpl.signoff}</p>
   </td>
 </tr>`;
 
+  const footerLink = showUnsub
+    ? `<a href="${unsubUrl || SITE_URL}" style="font-family:'Segoe UI',Arial,sans-serif;font-size:12px;color:#555555;text-decoration:underline;">Unsubscribe from the Chunkz newsletter</a>`
+    : `<a href="${SITE_URL}" style="font-family:'Segoe UI',Arial,sans-serif;font-size:12px;color:#555555;text-decoration:underline;">Visit chunkzthebrand.com</a>`;
+
+  const html = `<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="x-apple-disable-message-reformatting">
+<title>Chunkz</title>
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->
+<style>
+* { -ms-text-size-adjust:100%; -webkit-text-size-adjust:100%; }
+body { margin:0; padding:0; background-color:#0a0a0a; word-break:break-word; }
+table, td { mso-table-lspace:0; mso-table-rspace:0; border-collapse:collapse; }
+a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!important; }${GMAIL_DARK_CSS}
+@media only screen and (max-width:600px) {
+  .ew { padding:0!important; }
+  .ec { border-radius:0!important; }
+  .cp { padding-left:20px!important; padding-right:20px!important; }
+}
+</style>
+</head>
+<body class="body" style="margin:0;padding:0;background-color:#0a0a0a;">
+<div style="display:none;max-height:0;overflow:hidden;font-size:1px;color:#0a0a0a;">${escHtml(preheader || String(headline || subject || 'Latest from Chunkz.').trim())}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="background-color:#0a0a0a;">
+  <tr>
+    <td align="center" class="ew" style="padding:32px 16px;">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="max-width:560px;" class="ec">
+${buildNewsletterHeader({ headerBg: tpl.headerBg, accent: tpl.accent, headerBadge: tpl.headerBadge, partnerName, template: tplKey })}
+        <!-- card body -->
+        <tr>
+          <td bgcolor="#111111" style="border-radius:0 0 10px 10px;">
+            <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation">
+              ${bodyRows}
+              <tr><td style="height:22px;"></td></tr>
+              <tr>
+                <td class="cp" style="padding:20px 32px;border-top:1px solid #1e1e1e;">
+                  <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation">
+                    <tr>
+                      <td align="center">
+                        <p style="margin:0 0 6px;font-family:'Segoe UI',Arial,sans-serif;font-size:12px;color:#444444;line-height:1.5;">Chunkz &middot; Urban streetwear. Nationwide.</p>
+                        ${footerLink}
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>`;
+
   return {
     subject: String(subject || 'Update from Chunkz').trim(),
-    html: emailWrapper({
-      preheader: preheader || String(headline || subject || 'Latest from Chunkz.').trim(),
-      unsubUrl: unsubUrl || SITE_URL,
-      unsubLabel: 'Unsubscribe from the Chunkz newsletter',
-      bodyRows,
-    }),
+    html,
   };
 }
 
-module.exports = { buildDay0, buildDay3, buildDay6, buildDay8, buildAwaitingPaymentReminder, buildConfirmed, buildProcessing, buildDispatched, buildNewsletter };
+module.exports = { buildDay0, buildDay3, buildDay6, buildDay8, buildAwaitingPaymentReminder, buildConfirmed, buildProcessing, buildDispatched, buildNewsletter, NEWSLETTER_TEMPLATES };

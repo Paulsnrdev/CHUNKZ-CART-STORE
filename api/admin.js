@@ -490,13 +490,38 @@ module.exports = async function handler(req, res) {
         }
       }
 
-      if (op === 'test' || op === 'send') {
-        const subject = String(body.subject || '').trim().slice(0, 150);
-        const eyebrow = String(body.eyebrow || '').trim().slice(0, 60);
-        const headline = String(body.headline || '').trim().slice(0, 140);
-        const messageBody = String(body.body || '').trim().slice(0, 8000);
-        const ctaLabel = String(body.ctaLabel || '').trim().slice(0, 40);
-        const ctaUrl = String(body.ctaUrl || '').trim().slice(0, 300);
+      if (op === 'preview' || op === 'test' || op === 'send') {
+        const allowedTemplates = new Set(['new_drop', 'promo', 'new_year', 'new_month', 'event', 'collab', 'hiring', 'custom']);
+        const template      = allowedTemplates.has(body.template) ? body.template : 'new_drop';
+        const subject       = String(body.subject || '').trim().slice(0, 150);
+        const eyebrow       = String(body.eyebrow || '').trim().slice(0, 60);
+        const headline      = String(body.headline || '').trim().slice(0, 140);
+        const messageBody   = String(body.body || '').trim().slice(0, 8000);
+        const ctaLabel      = String(body.ctaLabel || '').trim().slice(0, 40);
+        const ctaUrl        = String(body.ctaUrl || '').trim().slice(0, 300);
+        const imageUrl      = String(body.imageUrl || '').trim().slice(0, 500);
+        const promoCode     = String(body.promoCode || '').trim().slice(0, 40);
+        const promoExpiry   = String(body.promoExpiry || '').trim().slice(0, 80);
+        const eventDate     = String(body.eventDate || '').trim().slice(0, 120);
+        const eventLocation = String(body.eventLocation || '').trim().slice(0, 160);
+        const partnerName   = String(body.partnerName || '').trim().slice(0, 60);
+        const roles         = String(body.roles || '').trim().slice(0, 1200);
+        const audience      = body.audience === 'specific' ? 'specific' : 'subscribers';
+
+        const tplPayload = {
+          template, subject, eyebrow, headline, body: messageBody,
+          ctaLabel, ctaUrl, imageUrl, promoCode, promoExpiry,
+          eventDate, eventLocation, partnerName, roles,
+        };
+
+        if (op === 'preview') {
+          const email = buildNewsletter(Object.assign({}, tplPayload, {
+            subject: subject || 'Preview',
+            unsubUrl: SITE_URL + '/#newsletter-preview',
+            showUnsub: audience !== 'specific',
+          }));
+          return res.status(200).json({ ok: true, subject: email.subject, html: email.html });
+        }
 
         if (!subject) return res.status(400).json({ error: 'Subject is required.' });
         if (!messageBody) return res.status(400).json({ error: 'Message body is required.' });
@@ -505,15 +530,11 @@ module.exports = async function handler(req, res) {
           try {
             const testEmail = String(body.testEmail || (adminUser && adminUser.email) || '').trim().toLowerCase();
             if (!EMAIL_RE.test(testEmail)) return res.status(400).json({ error: 'Invalid test email.' });
-            const email = buildNewsletter({
+            const email = buildNewsletter(Object.assign({}, tplPayload, {
               subject: '[TEST] ' + subject,
-              eyebrow,
-              headline,
-              body: messageBody,
-              ctaLabel,
-              ctaUrl,
               unsubUrl: SITE_URL + '/#newsletter-preview',
-            });
+              showUnsub: audience !== 'specific',
+            }));
             await sendEmail({ to: testEmail, subject: email.subject, html: email.html });
             return res.status(200).json({ ok: true, sentTo: testEmail });
           } catch (err) {
@@ -523,48 +544,98 @@ module.exports = async function handler(req, res) {
         }
 
         // op === 'send'
-        if (body.confirm !== true) return res.status(400).json({ error: 'Confirmation required before broadcasting.' });
+        if (body.confirm !== true) return res.status(400).json({ error: 'Confirmation required before sending.' });
         try {
-          const snap = await subCol.where('status', '==', 'subscribed').get();
-          if (snap.empty) return res.status(400).json({ error: 'No active subscribers to send to.' });
-
           const messages = [];
-          for (const doc of snap.docs) {
-            const s = doc.data() || {};
-            const to = String(s.email || doc.id).trim().toLowerCase();
-            if (!EMAIL_RE.test(to)) continue;
-            let token = s.unsubToken;
-            if (!token) {
-              token = crypto.randomBytes(32).toString('hex');
-              await doc.ref.update({ unsubToken: token });
+          const validRecipients = [];
+
+          if (audience === 'specific') {
+            const rawList = Array.isArray(body.recipients)
+              ? body.recipients
+              : String(body.recipients || '').split(/[\s,;]+/);
+            const seen = new Set();
+            const invalid = [];
+            for (const item of rawList) {
+              const em = String(item || '').trim().toLowerCase();
+              if (!em) continue;
+              if (!EMAIL_RE.test(em) || em.length > 254 || em.includes('/')) {
+                invalid.push(em);
+                continue;
+              }
+              if (!seen.has(em)) { seen.add(em); validRecipients.push(em); }
             }
-            const unsubUrl = SITE_URL + '/api/opt-out?action=newsletter-unsub&token=' + token;
-            const built = buildNewsletter({
-              subject,
-              eyebrow,
-              headline,
-              body: messageBody,
-              ctaLabel,
-              ctaUrl,
-              unsubUrl,
+            if (invalid.length) {
+              return res.status(400).json({ error: 'Invalid email address(es): ' + invalid.slice(0, 5).join(', ') });
+            }
+            if (!validRecipients.length) {
+              return res.status(400).json({ error: 'Enter at least one valid email address.' });
+            }
+            if (validRecipients.length > 500) {
+              return res.status(400).json({ error: 'Maximum 500 specific recipients per send.' });
+            }
+
+            // Look up existing subscribers so known subscribers still get a working unsubscribe link
+            const subMap = new Map();
+            const snaps = await db.getAll(...validRecipients.map(em => subCol.doc(em)));
+            snaps.forEach(snap => {
+              if (snap.exists) subMap.set(snap.id, snap.data() || {});
             });
-            messages.push({
-              to,
-              subject: built.subject,
-              html: built.html,
-              headers: {
-                'List-Unsubscribe': '<' + unsubUrl + '>',
-                'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-              },
-            });
+
+            for (const to of validRecipients) {
+              const sub = subMap.get(to);
+              if (sub && sub.unsubToken) {
+                const unsubUrl = SITE_URL + '/api/opt-out?action=newsletter-unsub&token=' + sub.unsubToken;
+                const built = buildNewsletter(Object.assign({}, tplPayload, { unsubUrl, showUnsub: true }));
+                messages.push({
+                  to,
+                  subject: built.subject,
+                  html: built.html,
+                  headers: {
+                    'List-Unsubscribe': '<' + unsubUrl + '>',
+                    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+                  },
+                });
+              } else {
+                const built = buildNewsletter(Object.assign({}, tplPayload, { showUnsub: false }));
+                messages.push({ to, subject: built.subject, html: built.html });
+              }
+            }
+          } else {
+            const snap = await subCol.where('status', '==', 'subscribed').get();
+            if (snap.empty) return res.status(400).json({ error: 'No active subscribers to send to.' });
+
+            for (const doc of snap.docs) {
+              const s = doc.data() || {};
+              const to = String(s.email || doc.id).trim().toLowerCase();
+              if (!EMAIL_RE.test(to)) continue;
+              let token = s.unsubToken;
+              if (!token) {
+                token = crypto.randomBytes(32).toString('hex');
+                await doc.ref.update({ unsubToken: token });
+              }
+              const unsubUrl = SITE_URL + '/api/opt-out?action=newsletter-unsub&token=' + token;
+              const built = buildNewsletter(Object.assign({}, tplPayload, { unsubUrl, showUnsub: true }));
+              messages.push({
+                to,
+                subject: built.subject,
+                html: built.html,
+                headers: {
+                  'List-Unsubscribe': '<' + unsubUrl + '>',
+                  'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+                },
+              });
+              validRecipients.push(to);
+            }
           }
 
-          if (!messages.length) return res.status(400).json({ error: 'No valid subscribed email addresses found.' });
+          if (!messages.length) return res.status(400).json({ error: 'No valid email addresses found.' });
 
           const broadcastId = 'nl-' + Date.now();
           const result = await sendBatchEmails(messages, broadcastId);
 
-          await bcastCol.doc(broadcastId).set({
+          const logDoc = {
+            template,
+            audience,
             subject,
             eyebrow,
             headline,
@@ -573,9 +644,13 @@ module.exports = async function handler(req, res) {
             recipientCount: result.sent,
             dryRun: !!result.dryRun,
             sentAt: new Date().toISOString(),
-          });
+          };
+          if (audience === 'specific' && validRecipients.length <= 20) {
+            logDoc.recipients = validRecipients;
+          }
+          await bcastCol.doc(broadcastId).set(logDoc);
 
-          return res.status(200).json({ ok: true, sent: result.sent, dryRun: !!result.dryRun, broadcastId });
+          return res.status(200).json({ ok: true, sent: result.sent, audience, dryRun: !!result.dryRun, broadcastId });
         } catch (err) {
           console.error('[admin newsletter send]', err);
           return res.status(500).json({ error: err.message });

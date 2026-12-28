@@ -289,6 +289,25 @@
     .nl-table td{padding:10px 10px;border-bottom:1px solid #f0f0f0;vertical-align:middle}
     .nl-mini-btn{background:none;border:1px solid var(--gray-mid);border-radius:6px;padding:4px 9px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit}
     .nl-mini-btn:hover{border-color:var(--black)}
+    .nl-tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:8px;margin-bottom:16px}
+    .nl-tpl-btn{background:#f7f7f7;color:var(--black);border:1.5px solid var(--gray-mid);border-radius:8px;padding:9px 10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;text-align:left;transition:border-color .15s,background .15s,color .15s;line-height:1.25}
+    .nl-tpl-btn:hover{border-color:var(--black)}
+    .nl-tpl-btn.active{background:var(--black);color:#fff;border-color:var(--black)}
+    .nl-tpl-btn span{display:block;font-size:10px;font-weight:600;opacity:.7;margin-top:2px}
+    .nl-aud-toggle{display:inline-flex;border:1.5px solid var(--gray-mid);border-radius:8px;overflow:hidden;margin-bottom:12px}
+    .nl-aud-btn{background:#fff;color:var(--gray-dark);border:none;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;transition:background .15s,color .15s}
+    .nl-aud-btn.active{background:var(--black);color:#fff}
+    .nl-specific-wrap{margin-bottom:14px}
+    .nl-rec-meta{font-size:11px;margin-top:5px;color:var(--gray-dark)}
+    .nl-rec-meta.err{color:var(--accent);font-weight:600}
+    .nl-field-lbl{display:block;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--gray-dark);margin-bottom:6px}
+    .nl-extra-box{background:#fafafa;border:1px solid #ececec;border-radius:8px;padding:12px 14px;margin-bottom:14px}
+    .nl-preview-modal{display:none;position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.65);align-items:center;justify-content:center;padding:20px}
+    .nl-preview-modal.open{display:flex}
+    .nl-preview-box{background:#111;border-radius:12px;width:min(640px,100%);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+    .nl-preview-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#1b1b1b;color:#fff;font-size:13px;font-weight:700}
+    .nl-preview-head button{background:none;border:none;color:#fff;font-size:20px;cursor:pointer;line-height:1}
+    .nl-preview-frame{width:100%;height:76vh;border:none;background:#0a0a0a}
     /* ── Discount Codes ── */
     .disc-form-card{background:#fff;border-radius:12px;padding:22px;box-shadow:0 2px 12px rgba(0,0,0,.07);margin-bottom:20px;max-width:640px}
     .disc-form-title{font-size:18px;font-weight:900;margin-bottom:20px}
@@ -731,8 +750,31 @@ service cloud.firestore {
 
       <div class="nl-grid">
         <div class="nl-card" style="margin-bottom:0">
-          <div class="settings-title">Send Broadcast</div>
-          <div class="settings-sub">Uses the Chunkz branded email template and automatically adds a one-click unsubscribe link for every recipient.</div>
+          <div class="settings-title">Send Email</div>
+          <div class="settings-sub">Pick a template, choose all subscribers or specific email(s), and preview before sending.</div>
+
+          <label class="nl-field-lbl">Template</label>
+          <div class="nl-tpl-grid" id="nlTplGrid">
+            <button type="button" class="nl-tpl-btn active" data-tpl="new_drop" onclick="selectNlTemplate('new_drop',this)">New Drops<span>Product launch</span></button>
+            <button type="button" class="nl-tpl-btn" data-tpl="promo" onclick="selectNlTemplate('promo',this)">Promo / Discount<span>Code highlight</span></button>
+            <button type="button" class="nl-tpl-btn" data-tpl="new_year" onclick="selectNlTemplate('new_year',this)">New Year<span>Festive gold</span></button>
+            <button type="button" class="nl-tpl-btn" data-tpl="new_month" onclick="selectNlTemplate('new_month',this)">New Month<span>Fresh check-in</span></button>
+            <button type="button" class="nl-tpl-btn" data-tpl="event" onclick="selectNlTemplate('event',this)">Random Events<span>When &amp; where</span></button>
+            <button type="button" class="nl-tpl-btn" data-tpl="collab" onclick="selectNlTemplate('collab',this)">Collab / Partner<span>Chunkz &times; Brand</span></button>
+            <button type="button" class="nl-tpl-btn" data-tpl="hiring" onclick="selectNlTemplate('hiring',this)">Role Applications<span>Open roles card</span></button>
+            <button type="button" class="nl-tpl-btn" data-tpl="custom" onclick="selectNlTemplate('custom',this)">Custom<span>Blank canvas</span></button>
+          </div>
+
+          <label class="nl-field-lbl">Send To</label>
+          <div class="nl-aud-toggle">
+            <button type="button" class="nl-aud-btn active" id="nlAudSubBtn" onclick="setNlAudience('subscribers')">All Subscribers (<span id="nlAudSubCnt">0</span>)</button>
+            <button type="button" class="nl-aud-btn" id="nlAudSpecBtn" onclick="setNlAudience('specific')">Specific Email(s)</button>
+          </div>
+          <div class="nl-specific-wrap" id="nlSpecificWrap" style="display:none">
+            <textarea id="nlRecipients" style="min-height:76px" placeholder="Enter one or more emails (separated by commas, spaces, or new lines)" oninput="updateNlSendLabel()"></textarea>
+            <div class="nl-rec-meta" id="nlRecMeta">Enter recipient email(s). Existing subscribers still get a working unsubscribe link; non-subscribers get a clean direct-email footer.</div>
+          </div>
+
           <div class="settings-row">
             <div class="settings-field" style="flex:1 1 100%">
               <label>Subject *</label>
@@ -749,6 +791,53 @@ service cloud.firestore {
               <input type="text" id="nlHeadline" placeholder="Fresh pieces, limited run." maxlength="140">
             </div>
           </div>
+
+          <!-- Template-specific extra fields -->
+          <div class="nl-extra-box" id="nlExtraPromo" style="display:none">
+            <div class="settings-row" style="margin-bottom:0">
+              <div class="settings-field">
+                <label>Promo Code (optional)</label>
+                <input type="text" id="nlPromoCode" placeholder="e.g. CHUNKZ15" style="text-transform:uppercase" maxlength="40">
+              </div>
+              <div class="settings-field">
+                <label>Expiry / Terms (optional)</label>
+                <input type="text" id="nlPromoExpiry" placeholder="e.g. Ends Sunday at midnight" maxlength="80">
+              </div>
+            </div>
+          </div>
+
+          <div class="nl-extra-box" id="nlExtraEvent" style="display:none">
+            <div class="settings-row" style="margin-bottom:0">
+              <div class="settings-field">
+                <label>When (Date &amp; Time)</label>
+                <input type="text" id="nlEventDate" placeholder="e.g. Saturday, 18 Jan · 4:00 PM" maxlength="120">
+              </div>
+              <div class="settings-field">
+                <label>Where (Location)</label>
+                <input type="text" id="nlEventLocation" placeholder="e.g. Bodija, Ibadan" maxlength="160">
+              </div>
+            </div>
+          </div>
+
+          <div class="nl-extra-box" id="nlExtraCollab" style="display:none">
+            <div class="settings-field">
+              <label>Partner / Collaborator Name</label>
+              <input type="text" id="nlPartnerName" placeholder="e.g. STUDIO XYZ (header shows CHUNKZ × STUDIO XYZ)" maxlength="60">
+            </div>
+          </div>
+
+          <div class="nl-extra-box" id="nlExtraHiring" style="display:none">
+            <div class="settings-field">
+              <label>Open Roles (one per line)</label>
+              <textarea id="nlRoles" style="min-height:84px" placeholder="Content Creator / Photographer&#10;Social Media Manager&#10;Dispatch &amp; Operations Lead"></textarea>
+            </div>
+          </div>
+
+          <div class="settings-field" id="nlExtraImageWrap" style="margin-bottom:14px">
+            <label>Banner / Product Image URL (optional)</label>
+            <input type="url" id="nlImageUrl" placeholder="https://res.cloudinary.com/..." maxlength="500">
+          </div>
+
           <div class="settings-field" style="margin-bottom:14px">
             <label>Message Body *</label>
             <textarea id="nlBody" placeholder="Write your update here. Blank lines start a new paragraph."></textarea>
@@ -764,10 +853,21 @@ service cloud.firestore {
             </div>
           </div>
           <div class="nl-actions">
-            <button class="nl-btn-sec" id="nlTestBtn" onclick="sendNewsletter('test')">Send Test to Me</button>
-            <button class="nl-btn-danger" id="nlSendBtn" onclick="sendNewsletter('send')">Send to Subscribers</button>
+            <button type="button" class="nl-btn-sec" id="nlPreviewBtn" onclick="previewNewsletter()">Preview</button>
+            <button type="button" class="nl-btn-sec" id="nlTestBtn" onclick="sendNewsletter('test')">Send Test to Me</button>
+            <button type="button" class="nl-btn-danger" id="nlSendBtn" onclick="sendNewsletter('send')">Send to Subscribers</button>
           </div>
           <div class="settings-msg" id="nlSendMsg"></div>
+        </div>
+
+        <div class="nl-preview-modal" id="nlPreviewModal" onclick="if(event.target===this)closeNlPreview()">
+          <div class="nl-preview-box">
+            <div class="nl-preview-head">
+              <span id="nlPreviewTitle">Email Preview</span>
+              <button type="button" onclick="closeNlPreview()" aria-label="Close preview">&times;</button>
+            </div>
+            <iframe class="nl-preview-frame" id="nlPreviewFrame" sandbox="" title="Newsletter email preview"></iframe>
+          </div>
         </div>
 
         <div>
@@ -2259,6 +2359,240 @@ async function savePromoSettings() {
 /* ═══════════════════════════════════════════════════
    NEWSLETTER
 ═══════════════════════════════════════════════════ */
+var _nlTemplate = 'new_drop';
+var _nlAudience = 'subscribers';
+var _nlLastStarterKey = '';
+
+var NL_TEMPLATE_LABELS = {
+  new_drop: 'New Drops',
+  promo: 'Promo',
+  new_year: 'New Year',
+  new_month: 'New Month',
+  event: 'Event',
+  collab: 'Collab',
+  hiring: 'Hiring',
+  custom: 'Custom',
+};
+
+var NL_STARTERS = {
+  new_drop: {
+    subject: 'Something new just dropped at Chunkz 🔥',
+    eyebrow: 'NEW DROP.',
+    headline: 'Fresh heat is live on the store.',
+    body: 'We just put out a new batch of pieces built with the same heavyweight quality you already know.\n\nQuantities are limited — once a size sells out, it might not come back.',
+    ctaLabel: 'SHOP THE DROP',
+    ctaUrl: 'https://chunkzthebrand.com',
+  },
+  promo: {
+    subject: 'A quick discount just for you',
+    eyebrow: 'LIMITED OFFER.',
+    headline: 'Take something off your next fit.',
+    body: 'For a short window, use the code below at checkout on anything in the store.\n\nDon’t sleep on your size.',
+    ctaLabel: 'USE MY CODE',
+    ctaUrl: 'https://chunkzthebrand.com',
+    promoCode: 'CHUNKZ10',
+    promoExpiry: 'Valid for a limited time only.',
+  },
+  new_year: {
+    subject: 'Happy New Year from Chunkz ✨',
+    eyebrow: 'HAPPY NEW YEAR.',
+    headline: 'Here’s to a bigger year ahead.',
+    body: 'Thank you for rocking with Chunkz through the past year. Every order, repost, and DM kept us pushing.\n\nWe have new drops, sharper fits, and more community moments lined up for you this year. Glad you’re here from the start.',
+    ctaLabel: 'SEE WHAT’S LIVE',
+    ctaUrl: 'https://chunkzthebrand.com',
+  },
+  new_month: {
+    subject: 'Happy New Month from Chunkz',
+    eyebrow: 'NEW MONTH.',
+    headline: 'Fresh month. Same energy.',
+    body: 'Wishing you wins, peace, and good energy all month long.\n\nWe’re cooking behind the scenes — keep an eye on your inbox and our IG for what’s coming next.',
+    ctaLabel: 'VISIT THE STORE',
+    ctaUrl: 'https://chunkzthebrand.com',
+  },
+  event: {
+    subject: 'You’re invited — Chunkz event',
+    eyebrow: 'YOU’RE INVITED.',
+    headline: 'Pull up and link with the community.',
+    body: 'We’re hosting something special and we’d love to see you there. Come through, check out the pieces in person, and vibe with the team.\n\nLimited spots available — tap below for details.',
+    ctaLabel: 'EVENT DETAILS',
+    ctaUrl: 'https://chunkzthebrand.com',
+    eventDate: '',
+    eventLocation: '',
+  },
+  collab: {
+    subject: 'Chunkz × Partner — official announcement',
+    eyebrow: 'COLLABORATION.',
+    headline: 'Two visions, one limited drop.',
+    body: 'We teamed up to create something we’ve been wanting to make for a while.\n\nThis piece/collection will be available in limited quantities only. Take a look before it’s gone.',
+    ctaLabel: 'EXPLORE THE COLLAB',
+    ctaUrl: 'https://chunkzthebrand.com',
+    partnerName: '',
+  },
+  hiring: {
+    subject: 'We’re hiring — join the Chunkz team',
+    eyebrow: 'WE’RE HIRING.',
+    headline: 'Build the brand with us.',
+    body: 'Chunkz is growing and we’re looking for sharp, reliable, creative people to join the team.\n\nCheck out the open role(s) below and send in your application if you think you’re a fit — or forward this to someone who is.',
+    ctaLabel: 'APPLY NOW',
+    ctaUrl: 'https://chunkzthebrand.com/contact',
+    roles: 'Content Creator / Photographer\nSocial Media Manager',
+  },
+  custom: {
+    subject: '',
+    eyebrow: '',
+    headline: '',
+    body: '',
+    ctaLabel: '',
+    ctaUrl: '',
+  },
+};
+
+function parseNlRecipients() {
+  var raw = (document.getElementById('nlRecipients').value || '').split(/[\s,;]+/);
+  var re = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  var valid = [], invalid = [], seen = {};
+  raw.forEach(function(item) {
+    var em = item.trim().toLowerCase();
+    if (!em) return;
+    if (!re.test(em) || em.length > 254 || em.indexOf('/') >= 0) { invalid.push(em); return; }
+    if (!seen[em]) { seen[em] = true; valid.push(em); }
+  });
+  return { valid: valid, invalid: invalid };
+}
+
+function updateNlSendLabel() {
+  var sendBtn = document.getElementById('nlSendBtn');
+  var subCnt = _nlSubscribers.filter(function(s) { return s.status === 'subscribed'; }).length;
+  var audSubEl = document.getElementById('nlAudSubCnt');
+  if (audSubEl) audSubEl.textContent = subCnt;
+
+  if (_nlAudience === 'specific') {
+    var parsed = parseNlRecipients();
+    var meta = document.getElementById('nlRecMeta');
+    if (parsed.invalid.length) {
+      meta.className = 'nl-rec-meta err';
+      meta.textContent = 'Invalid email(s): ' + parsed.invalid.slice(0, 4).join(', ');
+    } else if (parsed.valid.length) {
+      meta.className = 'nl-rec-meta';
+      meta.textContent = parsed.valid.length + ' valid recipient' + (parsed.valid.length === 1 ? '' : 's') + '. Existing subscribers keep their unsubscribe link; others get a direct-email footer.';
+    } else {
+      meta.className = 'nl-rec-meta';
+      meta.textContent = 'Enter recipient email(s). Existing subscribers still get a working unsubscribe link; non-subscribers get a clean direct-email footer.';
+    }
+    sendBtn.textContent = 'Send to ' + parsed.valid.length + ' Email' + (parsed.valid.length === 1 ? '' : 's');
+  } else {
+    sendBtn.textContent = 'Send to ' + subCnt + ' Subscriber' + (subCnt === 1 ? '' : 's');
+  }
+}
+
+function setNlAudience(aud) {
+  _nlAudience = aud === 'specific' ? 'specific' : 'subscribers';
+  document.getElementById('nlAudSubBtn').classList.toggle('active', _nlAudience === 'subscribers');
+  document.getElementById('nlAudSpecBtn').classList.toggle('active', _nlAudience === 'specific');
+  document.getElementById('nlSpecificWrap').style.display = _nlAudience === 'specific' ? 'block' : 'none';
+  updateNlSendLabel();
+}
+
+function selectNlTemplate(key, btn) {
+  _nlTemplate = key;
+  document.querySelectorAll('#nlTplGrid .nl-tpl-btn').forEach(function(b) { b.classList.remove('active'); });
+  if (btn) btn.classList.add('active');
+
+  document.getElementById('nlExtraPromo').style.display     = key === 'promo'  ? 'block' : 'none';
+  document.getElementById('nlExtraEvent').style.display     = key === 'event'  ? 'block' : 'none';
+  document.getElementById('nlExtraCollab').style.display    = key === 'collab' ? 'block' : 'none';
+  document.getElementById('nlExtraHiring').style.display    = key === 'hiring' ? 'block' : 'none';
+  document.getElementById('nlExtraImageWrap').style.display = (key === 'hiring' || key === 'new_year') ? 'none' : 'block';
+
+  var starter = NL_STARTERS[key];
+  if (!starter) return;
+  var subjEl = document.getElementById('nlSubject');
+  var bodyEl = document.getElementById('nlBody');
+  var prev = _nlLastStarterKey ? NL_STARTERS[_nlLastStarterKey] : null;
+  var isEmpty = !subjEl.value.trim() && !bodyEl.value.trim();
+  var matchesPrev = prev && subjEl.value === prev.subject && bodyEl.value === prev.body;
+
+  if (key === 'custom') {
+    if (matchesPrev) {
+      subjEl.value = '';
+      document.getElementById('nlEyebrow').value = '';
+      document.getElementById('nlHeadline').value = '';
+      bodyEl.value = '';
+      document.getElementById('nlCtaLabel').value = '';
+      document.getElementById('nlCtaUrl').value = '';
+    }
+    _nlLastStarterKey = key;
+    return;
+  }
+
+  if (isEmpty || matchesPrev || confirm('Load starter copy for "' + (NL_TEMPLATE_LABELS[key] || key) + '"? This will replace your current draft.')) {
+    subjEl.value = starter.subject || '';
+    document.getElementById('nlEyebrow').value  = starter.eyebrow || '';
+    document.getElementById('nlHeadline').value = starter.headline || '';
+    bodyEl.value = starter.body || '';
+    document.getElementById('nlCtaLabel').value = starter.ctaLabel || '';
+    document.getElementById('nlCtaUrl').value   = starter.ctaUrl || '';
+    if (starter.promoCode !== undefined)   document.getElementById('nlPromoCode').value   = starter.promoCode;
+    if (starter.promoExpiry !== undefined) document.getElementById('nlPromoExpiry').value = starter.promoExpiry;
+    if (starter.eventDate !== undefined)   document.getElementById('nlEventDate').value   = starter.eventDate;
+    if (starter.eventLocation !== undefined) document.getElementById('nlEventLocation').value = starter.eventLocation;
+    if (starter.partnerName !== undefined) document.getElementById('nlPartnerName').value = starter.partnerName;
+    if (starter.roles !== undefined)       document.getElementById('nlRoles').value       = starter.roles;
+    _nlLastStarterKey = key;
+  }
+}
+
+function getNlComposerPayload() {
+  return {
+    template:      _nlTemplate,
+    audience:      _nlAudience,
+    subject:       (document.getElementById('nlSubject').value || '').trim(),
+    eyebrow:       (document.getElementById('nlEyebrow').value || '').trim(),
+    headline:      (document.getElementById('nlHeadline').value || '').trim(),
+    body:          (document.getElementById('nlBody').value || '').trim(),
+    ctaLabel:      (document.getElementById('nlCtaLabel').value || '').trim(),
+    ctaUrl:        (document.getElementById('nlCtaUrl').value || '').trim(),
+    imageUrl:      (document.getElementById('nlImageUrl').value || '').trim(),
+    promoCode:     (document.getElementById('nlPromoCode').value || '').trim(),
+    promoExpiry:   (document.getElementById('nlPromoExpiry').value || '').trim(),
+    eventDate:     (document.getElementById('nlEventDate').value || '').trim(),
+    eventLocation: (document.getElementById('nlEventLocation').value || '').trim(),
+    partnerName:   (document.getElementById('nlPartnerName').value || '').trim(),
+    roles:         (document.getElementById('nlRoles').value || '').trim(),
+  };
+}
+
+async function previewNewsletter() {
+  var tok = await getIdToken();
+  if (!tok) return;
+  var btn = document.getElementById('nlPreviewBtn');
+  var msg = document.getElementById('nlSendMsg');
+  btn.disabled = true; btn.textContent = 'Loading…';
+  try {
+    var payload = getNlComposerPayload();
+    payload.op = 'preview';
+    var resp = await fetch('/api/admin?action=newsletter', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    var data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Could not render preview');
+    document.getElementById('nlPreviewTitle').textContent = (NL_TEMPLATE_LABELS[_nlTemplate] || 'Preview') + ' — ' + (data.subject || 'Preview');
+    document.getElementById('nlPreviewFrame').srcdoc = data.html;
+    document.getElementById('nlPreviewModal').classList.add('open');
+  } catch (e) {
+    msg.style.color = 'var(--accent)';
+    msg.textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Preview';
+  }
+}
+
+function closeNlPreview() {
+  document.getElementById('nlPreviewModal').classList.remove('open');
+}
+
 async function loadNewsletter() {
   var tok = await getIdToken();
   if (!tok) return;
@@ -2273,9 +2607,12 @@ async function loadNewsletter() {
     document.getElementById('nlCountUnsub').textContent = c.unsubscribed;
     document.getElementById('nlCountTotal').textContent = c.total;
     document.getElementById('nlCountBcast').textContent = _nlBroadcasts.length;
-    document.getElementById('nlSendBtn').textContent    = 'Send to ' + c.subscribed + ' Subscriber' + (c.subscribed === 1 ? '' : 's');
+    updateNlSendLabel();
     renderNewsletterBroadcasts();
     renderNewsletterTable();
+    if (!document.getElementById('nlSubject').value.trim() && !document.getElementById('nlBody').value.trim()) {
+      selectNlTemplate(_nlTemplate, document.querySelector('#nlTplGrid .nl-tpl-btn[data-tpl="' + _nlTemplate + '"]'));
+    }
   } catch (e) {
     document.getElementById('nlSubBody').innerHTML = '<tr><td colspan="6" style="padding:18px;color:var(--accent)">' + esc(e.message) + '</td></tr>';
   }
@@ -2286,9 +2623,11 @@ function renderNewsletterBroadcasts() {
   if (!_nlBroadcasts.length) { el.textContent = 'No broadcasts sent yet.'; return; }
   el.innerHTML = _nlBroadcasts.map(function(b) {
     var dt = b.sentAt ? new Date(b.sentAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    var tplLbl = b.template ? (NL_TEMPLATE_LABELS[b.template] || b.template) : '';
+    var audLbl = b.audience === 'specific' ? 'Specific' : 'All subscribers';
     return '<div style="padding:9px 0;border-bottom:1px solid #f0f0f0">' +
       '<div style="font-weight:700;color:var(--black)">' + esc(b.subject || '') + (b.dryRun ? ' <span class="nl-badge unsub">DRY RUN</span>' : '') + '</div>' +
-      '<div style="font-size:11px;color:var(--gray-dark);margin-top:2px">' + (b.recipientCount || 0) + ' recipients · ' + esc(dt) + '</div>' +
+      '<div style="font-size:11px;color:var(--gray-dark);margin-top:2px">' + (tplLbl ? esc(tplLbl) + ' · ' : '') + esc(audLbl) + ' · ' + (b.recipientCount || 0) + ' recipient' + (b.recipientCount === 1 ? '' : 's') + ' · ' + esc(dt) + '</div>' +
     '</div>';
   }).join('');
 }
@@ -2392,24 +2731,36 @@ async function syncNewsletterFromOrders() {
 async function sendNewsletter(mode) {
   var tok = await getIdToken();
   if (!tok) return;
-  var subject  = (document.getElementById('nlSubject').value || '').trim();
-  var eyebrow  = (document.getElementById('nlEyebrow').value || '').trim();
-  var headline = (document.getElementById('nlHeadline').value || '').trim();
-  var body     = (document.getElementById('nlBody').value || '').trim();
-  var ctaLabel = (document.getElementById('nlCtaLabel').value || '').trim();
-  var ctaUrl   = (document.getElementById('nlCtaUrl').value || '').trim();
-  var msg      = document.getElementById('nlSendMsg');
+  var payload = getNlComposerPayload();
+  var msg = document.getElementById('nlSendMsg');
 
-  if (!subject || !body) {
+  if (!payload.subject || !payload.body) {
     msg.style.color = 'var(--accent)';
     msg.textContent = 'Subject and message body are required.';
     return;
   }
 
-  var activeCount = _nlSubscribers.filter(function(s) { return s.status === 'subscribed'; }).length;
   if (mode === 'send') {
-    if (!activeCount) { msg.style.color = 'var(--accent)'; msg.textContent = 'No subscribed recipients yet.'; return; }
-    if (!confirm('Send "' + subject + '" to ' + activeCount + ' subscribed recipient' + (activeCount === 1 ? '' : 's') + '?')) return;
+    if (_nlAudience === 'specific') {
+      var parsed = parseNlRecipients();
+      if (parsed.invalid.length) {
+        msg.style.color = 'var(--accent)';
+        msg.textContent = 'Fix invalid email(s): ' + parsed.invalid.slice(0, 5).join(', ');
+        return;
+      }
+      if (!parsed.valid.length) {
+        msg.style.color = 'var(--accent)';
+        msg.textContent = 'Enter at least one valid recipient email.';
+        return;
+      }
+      payload.recipients = parsed.valid;
+      var previewList = parsed.valid.length <= 5 ? parsed.valid.join(', ') : parsed.valid.slice(0, 4).join(', ') + ' + ' + (parsed.valid.length - 4) + ' more';
+      if (!confirm('Send "' + payload.subject + '" (' + (NL_TEMPLATE_LABELS[_nlTemplate] || _nlTemplate) + ') to:\n' + previewList + '?')) return;
+    } else {
+      var activeCount = _nlSubscribers.filter(function(s) { return s.status === 'subscribed'; }).length;
+      if (!activeCount) { msg.style.color = 'var(--accent)'; msg.textContent = 'No subscribed recipients yet.'; return; }
+      if (!confirm('Send "' + payload.subject + '" (' + (NL_TEMPLATE_LABELS[_nlTemplate] || _nlTemplate) + ') to ' + activeCount + ' subscribed recipient' + (activeCount === 1 ? '' : 's') + '?')) return;
+    }
   }
 
   var btn = document.getElementById(mode === 'test' ? 'nlTestBtn' : 'nlSendBtn');
@@ -2417,11 +2768,14 @@ async function sendNewsletter(mode) {
   btn.disabled = true; btn.textContent = 'Sending…';
   msg.style.color = 'var(--gray-dark)'; msg.textContent = '';
 
+  payload.op = mode;
+  payload.confirm = mode === 'send';
+
   try {
     var resp = await fetch('/api/admin?action=newsletter', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ op: mode, subject: subject, eyebrow: eyebrow, headline: headline, body: body, ctaLabel: ctaLabel, ctaUrl: ctaUrl, confirm: mode === 'send' }),
+      body: JSON.stringify(payload),
     });
     var data = await resp.json();
     if (!resp.ok || !data.ok) throw new Error(data.error || 'Failed to send');
@@ -2429,7 +2783,7 @@ async function sendNewsletter(mode) {
     if (mode === 'test') {
       msg.textContent = 'Test email sent to ' + data.sentTo + '.';
     } else {
-      msg.textContent = (data.dryRun ? '[DRY RUN] ' : '') + 'Broadcast sent to ' + data.sent + ' subscriber' + (data.sent === 1 ? '' : 's') + '.';
+      msg.textContent = (data.dryRun ? '[DRY RUN] ' : '') + 'Sent to ' + data.sent + ' recipient' + (data.sent === 1 ? '' : 's') + '.';
       loadNewsletter();
     }
   } catch (e) {
@@ -2438,6 +2792,7 @@ async function sendNewsletter(mode) {
   } finally {
     btn.disabled = false;
     btn.textContent = origLabel;
+    updateNlSendLabel();
   }
 }
 
