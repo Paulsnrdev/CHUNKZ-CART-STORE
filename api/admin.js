@@ -562,7 +562,7 @@ module.exports = async function handler(req, res) {
         }
 
         if (op === 'preview') {
-          const sampleName = (adminUser && adminUser.name) || 'David';
+          const sampleName = String(body.sampleName || '').trim().slice(0, 60) || (adminUser && adminUser.name) || 'David';
           const email = buildNewsletter(Object.assign({}, personalizePayload(tplPayload, sampleName), {
             subject: personalizeText(subject || 'Preview', sampleName, false),
             unsubUrl: SITE_URL + '/#newsletter-preview',

@@ -298,6 +298,11 @@
     .nl-aud-btn{background:#fff;color:var(--gray-dark);border:none;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;transition:background .15s,color .15s}
     .nl-aud-btn.active{background:var(--black);color:#fff}
     .nl-specific-wrap{margin-bottom:14px}
+    .nl-spec-add{display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:stretch}
+    .nl-spec-add input{padding:9px 12px;border:1.5px solid var(--gray-mid);border-radius:8px;font-size:13px;font-family:inherit;outline:none;background:#fff}
+    .nl-spec-add input:focus{border-color:var(--black)}
+    .nl-spec-add .nl-spec-name{flex:0 1 165px;min-width:130px}
+    .nl-spec-add .nl-spec-email{flex:1 1 200px;min-width:170px}
     .nl-rec-meta{font-size:11px;margin-top:5px;color:var(--gray-dark)}
     .nl-rec-meta.err{color:var(--accent);font-weight:600}
     .nl-field-lbl{display:block;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--gray-dark);margin-bottom:6px}
@@ -771,8 +776,13 @@ service cloud.firestore {
             <button type="button" class="nl-aud-btn" id="nlAudSpecBtn" onclick="setNlAudience('specific')">Specific Email(s)</button>
           </div>
           <div class="nl-specific-wrap" id="nlSpecificWrap" style="display:none">
-            <textarea id="nlRecipients" style="min-height:76px" placeholder="john@email.com, or include names: Paul <paul@email.com>" oninput="updateNlSendLabel()"></textarea>
-            <div class="nl-rec-meta" id="nlRecMeta">Separate by commas or new lines. Saved customer names fill in automatically; for new contacts use <code>Name &lt;email@domain.com&gt;</code>.</div>
+            <div class="nl-spec-add">
+              <input type="text" id="nlSpecName" class="nl-spec-name" placeholder="First name (optional)" maxlength="80" oninput="updateNlSendLabel()" onkeydown="if(event.key==='Enter'){event.preventDefault();addNlSpecificRecipient();}">
+              <input type="email" id="nlSpecEmail" class="nl-spec-email" placeholder="recipient@email.com" oninput="updateNlSendLabel()" onkeydown="if(event.key==='Enter'){event.preventDefault();addNlSpecificRecipient();}">
+              <button type="button" class="nl-btn-sec" onclick="addNlSpecificRecipient()">+ Add</button>
+            </div>
+            <textarea id="nlRecipients" style="min-height:76px" placeholder="Or paste multiple emails here (one per line or comma-separated)" oninput="updateNlSendLabel()"></textarea>
+            <div class="nl-rec-meta" id="nlRecMeta">Use First name + Email above (works for 1 person or click + Add for multiple), or paste emails directly below. Saved customer names fill in automatically.</div>
           </div>
 
           <div class="settings-row">
@@ -2448,7 +2458,30 @@ var NL_STARTERS = {
   },
 };
 
-function parseNlRecipients() {
+function addNlSpecificRecipient() {
+  var nameEl  = document.getElementById('nlSpecName');
+  var emailEl = document.getElementById('nlSpecEmail');
+  var listEl  = document.getElementById('nlRecipients');
+  var meta    = document.getElementById('nlRecMeta');
+  var re      = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  var name    = (nameEl.value || '').trim().replace(/[<>]/g, '').slice(0, 80);
+  var em      = (emailEl.value || '').trim().toLowerCase();
+  if (!em || !re.test(em) || em.length > 254 || em.indexOf('/') >= 0) {
+    meta.className = 'nl-rec-meta err';
+    meta.textContent = 'Enter a valid email address before clicking + Add.';
+    emailEl.focus();
+    return;
+  }
+  var entry = name ? (name + ' <' + em + '>') : em;
+  var existing = (listEl.value || '').trim();
+  listEl.value = existing ? (existing + '\n' + entry) : entry;
+  nameEl.value = '';
+  emailEl.value = '';
+  nameEl.focus();
+  updateNlSendLabel();
+}
+
+function parseNlRecipients(strictQuickRow) {
   var rawText = document.getElementById('nlRecipients').value || '';
   var parts = rawText.indexOf('<') >= 0 ? rawText.split(/[\r\n,;]+/) : rawText.split(/[\s,;]+/);
   var re = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -2462,6 +2495,19 @@ function parseNlRecipients() {
     if (!re.test(em) || em.length > 254 || em.indexOf('/') >= 0) { invalid.push(em); return; }
     if (!seen[em]) { seen[em] = true; valid.push(em); entries.push({ email: em, name: name }); }
   });
+  var qNameEl  = document.getElementById('nlSpecName');
+  var qEmailEl = document.getElementById('nlSpecEmail');
+  var qEmail   = qEmailEl ? (qEmailEl.value || '').trim().toLowerCase() : '';
+  var qName    = qNameEl ? (qNameEl.value || '').trim().replace(/[<>]/g, '').slice(0, 80) : '';
+  if (qEmail) {
+    if (!re.test(qEmail) || qEmail.length > 254 || qEmail.indexOf('/') >= 0) {
+      if (strictQuickRow) invalid.push(qEmail);
+    } else if (!seen[qEmail]) {
+      seen[qEmail] = true;
+      valid.push(qEmail);
+      entries.push({ email: qEmail, name: qName });
+    }
+  }
   return { valid: valid, invalid: invalid, entries: entries };
 }
 
@@ -2479,10 +2525,14 @@ function updateNlSendLabel() {
       meta.textContent = 'Invalid email(s): ' + parsed.invalid.slice(0, 4).join(', ');
     } else if (parsed.valid.length) {
       meta.className = 'nl-rec-meta';
-      meta.textContent = parsed.valid.length + ' valid recipient' + (parsed.valid.length === 1 ? '' : 's') + '. Existing subscribers keep their unsubscribe link; others get a direct-email footer.';
+      var namedCount = parsed.entries.filter(function(e) { return !!e.name; }).length;
+      var labelSuffix = parsed.valid.length === 1 && namedCount === 1
+        ? ' (' + parsed.entries[0].name + ')'
+        : (namedCount ? ' (' + namedCount + ' with custom name)' : '');
+      meta.textContent = parsed.valid.length + ' valid recipient' + (parsed.valid.length === 1 ? '' : 's') + labelSuffix + '. Saved customer names fill in automatically; others get "Hey there,". ';
     } else {
       meta.className = 'nl-rec-meta';
-      meta.textContent = 'Enter recipient email(s). Existing subscribers still get a working unsubscribe link; non-subscribers get a clean direct-email footer.';
+      meta.textContent = 'Use First name + Email above (works for 1 person or click + Add for multiple), or paste emails directly below. Saved customer names fill in automatically.';
     }
     sendBtn.textContent = 'Send to ' + parsed.valid.length + ' Email' + (parsed.valid.length === 1 ? '' : 's');
   } else {
@@ -2575,6 +2625,10 @@ async function previewNewsletter() {
   btn.disabled = true; btn.textContent = 'Loading…';
   try {
     var payload = getNlComposerPayload();
+    if (_nlAudience === 'specific') {
+      var prevParsed = parseNlRecipients();
+      if (prevParsed.entries.length && prevParsed.entries[0].name) payload.sampleName = prevParsed.entries[0].name;
+    }
     payload.op = 'preview';
     var resp = await fetch('/api/admin?action=newsletter', {
       method: 'POST',
@@ -2747,7 +2801,7 @@ async function sendNewsletter(mode) {
 
   if (mode === 'send') {
     if (_nlAudience === 'specific') {
-      var parsed = parseNlRecipients();
+      var parsed = parseNlRecipients(true);
       if (parsed.invalid.length) {
         msg.style.color = 'var(--accent)';
         msg.textContent = 'Fix invalid email(s): ' + parsed.invalid.slice(0, 5).join(', ');
