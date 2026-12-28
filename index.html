@@ -277,8 +277,6 @@
 
     /* ── Layout ── */
     .main-wrap{max-width:1400px;margin:0 auto;padding:36px 20px;display:grid;grid-template-columns:1fr;gap:28px;align-items:start}
-    .main-wrap.has-cart{grid-template-columns:1fr 340px}
-    @media(max-width:1040px){.main-wrap.has-cart{grid-template-columns:1fr}}
 
     /* ── Section title ── */
     .sec-title{font-size:26px;font-weight:900;letter-spacing:2px;margin-bottom:8px}
@@ -300,9 +298,8 @@
     .cat-img-placeholder{width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#1a1a1a}
     .cat-img-placeholder span{font-size:48px;font-weight:900;color:rgba(255,255,255,.15);letter-spacing:2px}
 
-    /* ── Desktop Cart Panel ── */
-    .cart-panel{background:#fff;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,.1);position:sticky;top:98px;display:none}
-    .has-cart .cart-panel{display:block}
+    /* ── Desktop Cart Panel (replaced by slide-over drawer on all screens) ── */
+    .cart-panel,.has-cart .cart-panel{display:none}
     .cp-head{background:var(--black);color:#fff;padding:15px 18px;border-radius:12px 12px 0 0;display:flex;justify-content:space-between;align-items:center}
     .cp-head h3{font-size:15px;font-weight:700;letter-spacing:1px}
     .cp-body{padding:14px;max-height:420px;overflow-y:auto}
@@ -320,13 +317,13 @@
     .checkout-btn{width:100%;background:var(--accent);color:#fff;border:none;padding:13px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;letter-spacing:1px;transition:background .2s}
     .checkout-btn:hover{background:#c1121f}
 
-    /* ── Mobile Cart Drawer ── */
-    .cart-drawer{display:block;position:fixed;top:0;right:0;width:100%;max-width:380px;height:100vh;background:#fff;z-index:380;transform:translateX(100%);transition:transform .3s ease;overflow-y:auto;box-shadow:-4px 0 20px rgba(0,0,0,.2)}
+    /* ── Slide-over Cart Drawer (all screen sizes) ── */
+    .cart-drawer{display:flex;flex-direction:column;position:fixed;top:0;right:0;width:100%;max-width:400px;height:100vh;height:100dvh;background:#fff;z-index:380;transform:translateX(100%);transition:transform .3s ease;overflow:hidden;box-shadow:-4px 0 24px rgba(0,0,0,.28)}
     .cart-drawer.open{transform:translateX(0)}
-    .drw-head{background:var(--black);color:#fff;padding:15px 18px;display:flex;justify-content:space-between;align-items:center}
+    .drw-head{background:var(--black);color:#fff;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0}
     .drw-close{background:none;border:none;color:#fff;font-size:22px;cursor:pointer;line-height:1}
-    .drw-body{padding:14px}
-    .drw-foot{padding:0 14px 14px}
+    .drw-body{padding:14px;flex:1;overflow-y:auto}
+    .drw-foot{padding:14px;border-top:2px solid var(--gray-mid);background:#fff;flex-shrink:0}
     .overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:370}
     .overlay.on{display:block}
 
@@ -985,13 +982,16 @@
 <div class="cart-drawer" id="cartDrawer">
   <div class="drw-head">
     <span style="font-size:15px;font-weight:700;letter-spacing:1px"><i class="fas fa-shopping-cart" aria-hidden="true"></i> YOUR CART</span>
-    <button class="drw-close" onclick="closeDrawer()">✕</button>
+    <div style="display:flex;align-items:center;gap:14px">
+      <span id="mobCount" style="font-size:12px;color:#aaa">0 items</span>
+      <button class="drw-close" onclick="closeDrawer()" aria-label="Close cart">✕</button>
+    </div>
   </div>
   <div class="drw-body" id="mobileCartBody">
     <div class="cart-empty-msg"><i class="fas fa-shopping-cart" aria-hidden="true"></i>Your cart is empty</div>
   </div>
   <div class="drw-foot" id="mobileCartFoot" style="display:none">
-    <div class="cart-total-row" style="padding:14px 0 10px">
+    <div class="cart-total-row">
       <span>Total</span>
       <span id="mobileTotal">₦0</span>
     </div>
@@ -2567,10 +2567,8 @@ function applySharedCartIfPending() {
 
   cart = built;
   saveCart();
-  var wrap = document.getElementById('mainWrap');
-  if (wrap) wrap.classList.remove('cart-closed');
   refreshCartUI();
-  if (window.innerWidth <= 1040) openDrawer();
+  openDrawer();
   showToast(
     'Loaded ' + cartCount() + ' shared item' + (cartCount() !== 1 ? 's' : '') + ' into your cart' +
     (skipped ? ' (' + skipped + ' unavailable)' : '')
@@ -2746,6 +2744,8 @@ function refreshCartUI() {
 
   const mobBody = document.getElementById('mobileCartBody');
   if (mobBody) mobBody.innerHTML = html;
+  const mobCount = document.getElementById('mobCount');
+  if (mobCount) mobCount.textContent = cnt + ' item' + (cnt !== 1 ? 's' : '');
   const mobFoot = document.getElementById('mobileCartFoot');
   if (mobFoot) mobFoot.style.display = has ? 'block' : 'none';
   const mobTot = document.getElementById('mobileTotal');
@@ -2756,12 +2756,6 @@ function refreshCartUI() {
    DRAWER TOGGLE
 ═══════════════════════════════════════════════════ */
 function toggleDrawer() {
-  // Large screens show the cart as a column beside the shop: the header button shows/hides it.
-  var wrap = document.getElementById('mainWrap');
-  if (window.innerWidth > 1040 && cart.length && wrap) {
-    wrap.classList.toggle('cart-closed');
-    return;
-  }
   const d = document.getElementById('cartDrawer');
   d.classList.contains('open') ? closeDrawer() : openDrawer();
 }
