@@ -575,8 +575,9 @@
     .ft-nl{max-width:1400px;margin:0 auto;padding:28px 0;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
     .ft-nl-copy h4{font-size:15px;font-weight:800;color:#fff;letter-spacing:.4px;margin-bottom:4px}
     .ft-nl-copy p{font-size:13px;color:#8892a4;line-height:1.5}
-    .ft-nl-form{display:flex;gap:8px;width:100%;max-width:420px;align-items:stretch}
+    .ft-nl-form{display:flex;gap:8px;width:100%;max-width:560px;align-items:stretch}
     .ft-nl-form input{flex:1;min-width:0;padding:11px 14px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font-size:13px;font-family:inherit;outline:none;transition:border-color .2s}
+    .ft-nl-form .nl-name{flex:0 0 155px}
     .ft-nl-form input::placeholder{color:#6b7280}
     .ft-nl-form input:focus{border-color:var(--accent)}
     .ft-nl-btn{background:var(--accent);color:#fff;border:none;padding:0 20px;border-radius:8px;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;cursor:pointer;white-space:nowrap;transition:background .2s}
@@ -585,6 +586,11 @@
     .ft-nl-msg{font-size:12px;margin-top:8px;min-height:16px;color:#8892a4}
     .ft-nl-msg.ok{color:#4ade80}
     .ft-nl-msg.err{color:#f87171}
+    @media(max-width:560px){
+      .ft-nl-form{flex-direction:column}
+      .ft-nl-form .nl-name{flex:1 1 auto}
+      .ft-nl-btn{padding:12px 20px}
+    }
     .nl-optin{display:flex;align-items:flex-start;gap:9px;font-size:12px;color:#555;line-height:1.45;cursor:pointer;font-weight:500;text-transform:none;letter-spacing:0}
     .nl-optin input{width:auto;margin-top:2px;accent-color:var(--accent);flex-shrink:0}
     .ft-bottom{max-width:1400px;margin:0 auto;padding:20px 0;border-top:1px solid rgba(255,255,255,.08);text-align:center}
@@ -965,9 +971,10 @@
       <h4>First dibs on new drops</h4>
       <p>Restocks, early access, and private offers. No spam, unsubscribe anytime.</p>
     </div>
-    <div style="width:100%;max-width:420px">
+    <div style="width:100%;max-width:560px">
       <form class="ft-nl-form" onsubmit="subscribeNewsletter(event)">
-        <input type="email" id="nlEmail" required placeholder="Enter your email" aria-label="Email address for newsletter">
+        <input type="text" id="nlName" class="nl-name" placeholder="First name (optional)" maxlength="80" autocomplete="given-name" aria-label="First name (optional)">
+        <input type="email" id="nlEmail" required placeholder="Enter your email" autocomplete="email" aria-label="Email address for newsletter">
         <button type="submit" class="ft-nl-btn" id="nlBtn">Join</button>
       </form>
       <div class="ft-nl-msg" id="nlMsg" role="status" aria-live="polite"></div>
@@ -2578,9 +2585,11 @@ function applySharedCartIfPending() {
 /* ── Newsletter signup ── */
 async function subscribeNewsletter(e) {
   e.preventDefault();
+  var nameInput = document.getElementById('nlName');
   var input = document.getElementById('nlEmail');
   var btn = document.getElementById('nlBtn');
   var msg = document.getElementById('nlMsg');
+  var name = nameInput ? (nameInput.value || '').trim() : '';
   var email = (input.value || '').trim();
   if (!email) return;
 
@@ -2593,13 +2602,16 @@ async function subscribeNewsletter(e) {
     var res = await fetch('/api/opt-out?action=subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: email, source: 'footer' }),
+      body: JSON.stringify({ email: email, name: name, source: 'footer' }),
     });
     var data = await res.json().catch(function() { return {}; });
     if (res.ok && data.ok) {
       msg.className = 'ft-nl-msg ok';
       msg.textContent = data.message || "You're in — watch your inbox for new drops.";
-      if (!data.alreadySubscribed) input.value = '';
+      if (!data.alreadySubscribed) {
+        input.value = '';
+        if (nameInput) nameInput.value = '';
+      }
     } else {
       msg.className = 'ft-nl-msg err';
       msg.textContent = data.error || 'Could not subscribe right now. Please try again.';
