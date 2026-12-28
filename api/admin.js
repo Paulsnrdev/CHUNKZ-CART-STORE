@@ -514,9 +514,29 @@ module.exports = async function handler(req, res) {
           eventDate, eventLocation, partnerName, roles,
         };
 
+        function firstName(fullName) {
+          const raw = String(fullName || '').trim().split(/\s+/)[0] || '';
+          if (!raw) return 'friend';
+          const clean = raw.slice(0, 40);
+          return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
+        }
+
+        function personalizeText(text, fullName) {
+          return String(text || '').replace(/\{\{\s*name\s*\}\}/gi, firstName(fullName));
+        }
+
+        function personalizePayload(base, fullName) {
+          return Object.assign({}, base, {
+            subject:  personalizeText(base.subject, fullName),
+            headline: personalizeText(base.headline, fullName),
+            body:     personalizeText(base.body, fullName),
+          });
+        }
+
         if (op === 'preview') {
-          const email = buildNewsletter(Object.assign({}, tplPayload, {
-            subject: subject || 'Preview',
+          const sampleName = (adminUser && (adminUser.name || (adminUser.email || '').split('@')[0])) || 'David';
+          const email = buildNewsletter(Object.assign({}, personalizePayload(tplPayload, sampleName), {
+            subject: personalizeText(subject || 'Preview', sampleName),
             unsubUrl: SITE_URL + '/#newsletter-preview',
             showUnsub: audience !== 'specific',
           }));
@@ -530,8 +550,9 @@ module.exports = async function handler(req, res) {
           try {
             const testEmail = String(body.testEmail || (adminUser && adminUser.email) || '').trim().toLowerCase();
             if (!EMAIL_RE.test(testEmail)) return res.status(400).json({ error: 'Invalid test email.' });
-            const email = buildNewsletter(Object.assign({}, tplPayload, {
-              subject: '[TEST] ' + subject,
+            const testName = (adminUser && (adminUser.name || (testEmail.split('@')[0]))) || 'friend';
+            const email = buildNewsletter(Object.assign({}, personalizePayload(tplPayload, testName), {
+              subject: '[TEST] ' + personalizeText(subject, testName),
               unsubUrl: SITE_URL + '/#newsletter-preview',
               showUnsub: audience !== 'specific',
             }));
@@ -574,7 +595,7 @@ module.exports = async function handler(req, res) {
               return res.status(400).json({ error: 'Maximum 500 specific recipients per send.' });
             }
 
-            // Look up existing subscribers so known subscribers still get a working unsubscribe link
+            // Look up existing subscribers so known subscribers still get a working unsubscribe link and name
             const subMap = new Map();
             const snaps = await db.getAll(...validRecipients.map(em => subCol.doc(em)));
             snaps.forEach(snap => {
@@ -583,9 +604,10 @@ module.exports = async function handler(req, res) {
 
             for (const to of validRecipients) {
               const sub = subMap.get(to);
+              const personal = personalizePayload(tplPayload, sub && sub.name);
               if (sub && sub.unsubToken) {
                 const unsubUrl = SITE_URL + '/api/opt-out?action=newsletter-unsub&token=' + sub.unsubToken;
-                const built = buildNewsletter(Object.assign({}, tplPayload, { unsubUrl, showUnsub: true }));
+                const built = buildNewsletter(Object.assign({}, personal, { unsubUrl, showUnsub: true }));
                 messages.push({
                   to,
                   subject: built.subject,
@@ -596,7 +618,7 @@ module.exports = async function handler(req, res) {
                   },
                 });
               } else {
-                const built = buildNewsletter(Object.assign({}, tplPayload, { showUnsub: false }));
+                const built = buildNewsletter(Object.assign({}, personal, { showUnsub: false }));
                 messages.push({ to, subject: built.subject, html: built.html });
               }
             }
@@ -614,7 +636,7 @@ module.exports = async function handler(req, res) {
                 await doc.ref.update({ unsubToken: token });
               }
               const unsubUrl = SITE_URL + '/api/opt-out?action=newsletter-unsub&token=' + token;
-              const built = buildNewsletter(Object.assign({}, tplPayload, { unsubUrl, showUnsub: true }));
+              const built = buildNewsletter(Object.assign({}, personalizePayload(tplPayload, s.name), { unsubUrl, showUnsub: true }));
               messages.push({
                 to,
                 subject: built.subject,

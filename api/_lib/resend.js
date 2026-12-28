@@ -1,7 +1,7 @@
 'use strict';
 
 const FROM_ADDRESS = process.env.EMAIL_FROM || 'Chunkz <orders@chunkzthebrand.com>';
-const REPLY_TO     = process.env.EMAIL_REPLY_TO || 'orders@chunkzthebrand.com';
+const REPLY_TO     = process.env.EMAIL_REPLY_TO || 'chunkzthebrand@gmail.com';
 const DRY_RUN      = process.env.DRY_RUN === 'true';
 
 function htmlToText(html) {
