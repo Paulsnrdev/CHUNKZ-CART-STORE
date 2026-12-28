@@ -685,6 +685,8 @@ const NEWSLETTER_TEMPLATES = {
     label: 'New Drops',
     accent: '#a10606',
     headerBg: '#a10606',
+    ctaBorder: '',
+    ctaText: '#ffffff',
     headerBadge: 'CHUNKZ',
     defaultEyebrow: 'NEW DROP.',
     signoff: 'Follow us on Instagram <a href="https://instagram.com/chunkz_thebrand" style="color:#a10606;text-decoration:none;font-weight:700;">@chunkz_thebrand</a> for early previews &amp; fit pics.',
@@ -693,6 +695,8 @@ const NEWSLETTER_TEMPLATES = {
     label: 'Promo / Discount',
     accent: '#d97706',
     headerBg: '#a10606',
+    ctaBorder: '',
+    ctaText: '#ffffff',
     headerBadge: 'CHUNKZ',
     defaultEyebrow: 'LIMITED OFFER.',
     signoff: 'Codes don&rsquo;t stick around forever &mdash; grab your size before it&rsquo;s gone.',
@@ -701,6 +705,8 @@ const NEWSLETTER_TEMPLATES = {
     label: 'New Year',
     accent: '#c9a227',
     headerBg: '#141414',
+    ctaBorder: '1px solid #c9a227',
+    ctaText: '#e7c966',
     headerBadge: 'CHUNKZ',
     defaultEyebrow: 'HAPPY NEW YEAR.',
     signoff: 'Here&rsquo;s to bigger fits and better days. Thank you for rocking with Chunkz.',
@@ -709,6 +715,8 @@ const NEWSLETTER_TEMPLATES = {
     label: 'New Month',
     accent: '#2a9d8f',
     headerBg: '#0f1f1d',
+    ctaBorder: '1px solid #2a9d8f',
+    ctaText: '#ffffff',
     headerBadge: 'CHUNKZ',
     defaultEyebrow: 'NEW MONTH.',
     signoff: 'Wishing you a solid month ahead. Stay sharp, stay Chunkz.',
@@ -717,6 +725,8 @@ const NEWSLETTER_TEMPLATES = {
     label: 'Random Events',
     accent: '#e63946',
     headerBg: '#a10606',
+    ctaBorder: '',
+    ctaText: '#ffffff',
     headerBadge: 'CHUNKZ',
     defaultEyebrow: 'YOU&rsquo;RE INVITED.',
     signoff: 'Pull up and vibe with the community. Tag <a href="https://instagram.com/chunkz_thebrand" style="color:#e63946;text-decoration:none;font-weight:700;">@chunkz_thebrand</a> if you&rsquo;re coming.',
@@ -725,6 +735,8 @@ const NEWSLETTER_TEMPLATES = {
     label: 'Partnership / Collaboration',
     accent: '#ffffff',
     headerBg: '#000000',
+    ctaBorder: '1px solid #3a3a3a',
+    ctaText: '#ffffff',
     headerBadge: 'CHUNKZ',
     defaultEyebrow: 'COLLABORATION.',
     signoff: 'Two visions, one drop. Follow <a href="https://instagram.com/chunkz_thebrand" style="color:#ffffff;text-decoration:underline;font-weight:700;">@chunkz_thebrand</a> for the full story.',
@@ -733,6 +745,8 @@ const NEWSLETTER_TEMPLATES = {
     label: 'Role Applications',
     accent: '#2563eb',
     headerBg: '#0f172a',
+    ctaBorder: '1px solid #2563eb',
+    ctaText: '#ffffff',
     headerBadge: 'CHUNKZ',
     defaultEyebrow: 'WE&rsquo;RE HIRING.',
     signoff: 'Know someone who&rsquo;d kill this role? Forward this email their way.',
@@ -741,6 +755,8 @@ const NEWSLETTER_TEMPLATES = {
     label: 'Custom',
     accent: '#a10606',
     headerBg: '#a10606',
+    ctaBorder: '',
+    ctaText: '#ffffff',
     headerBadge: 'CHUNKZ',
     defaultEyebrow: '',
     signoff: 'Follow us on Instagram <a href="https://instagram.com/chunkz_thebrand" style="color:#a10606;text-decoration:none;font-weight:700;">@chunkz_thebrand</a>.',
@@ -753,6 +769,25 @@ function safeHttpUrl(url) {
   if (s.startsWith('/')) return SITE_URL + s;
   if (/^https?:\/\//i.test(s)) return s;
   return '';
+}
+
+function newsletterCtaButton(label, url, tpl) {
+  const bg = tpl.headerBg;
+  const textColor = tpl.ctaText || '#ffffff';
+  const border = tpl.ctaBorder ? `border:${tpl.ctaBorder};` : '';
+  const text = textColor === '#ffffff' ? keepWhite(label) : label;
+  return `
+<tr>
+  <td align="center" style="padding:10px 32px 0;">
+    <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="width:100%;max-width:496px;">
+      <tr>
+        <td align="center" bgcolor="${bg}" style="${lockBg(bg)}${border}border-radius:6px;">
+          <a href="${url}" target="_blank" style="display:block;padding:15px 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${textColor};text-decoration:none;">${text}</a>
+        </td>
+      </tr>
+    </table>
+  </td>
+</tr>`;
 }
 
 function buildNewsletterHeader({ headerBg, accent, headerBadge, partnerName, template }) {
@@ -904,7 +939,7 @@ ${imageRow}
 ${promoBlock}
 ${eventBlock}
 ${rolesBlock}
-${safeCtaUrl && safeCtaLabel ? ctaButton(safeCtaLabel + ' &rarr;', safeCtaUrl) : ''}
+${safeCtaUrl && safeCtaLabel ? newsletterCtaButton(safeCtaLabel + ' &rarr;', safeCtaUrl, tpl) : ''}
 <tr>
   <td class="cp" style="padding:24px 32px 0;${headlineAlign}">
     <p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;color:#666666;line-height:1.6;">${tpl.signoff}</p>
