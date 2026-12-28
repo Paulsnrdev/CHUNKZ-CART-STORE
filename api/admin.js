@@ -642,6 +642,7 @@ module.exports = async function handler(req, res) {
             ctaLabel,
             ctaUrl,
             recipientCount: result.sent,
+            failedCount: result.failed || 0,
             dryRun: !!result.dryRun,
             sentAt: new Date().toISOString(),
           };
@@ -650,7 +651,7 @@ module.exports = async function handler(req, res) {
           }
           await bcastCol.doc(broadcastId).set(logDoc);
 
-          return res.status(200).json({ ok: true, sent: result.sent, audience, dryRun: !!result.dryRun, broadcastId });
+          return res.status(200).json({ ok: true, sent: result.sent, failed: result.failed || 0, audience, dryRun: !!result.dryRun, broadcastId });
         } catch (err) {
           console.error('[admin newsletter send]', err);
           return res.status(500).json({ error: err.message });

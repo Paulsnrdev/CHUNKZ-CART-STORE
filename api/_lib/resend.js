@@ -60,21 +60,60 @@ async function sendEmail({ to, subject, html, headers, idempotencyKey, timeoutMs
   return res.json();
 }
 
-// Sends up to 100 emails per Resend batch request. Returns total accepted count.
+// Sends emails reliably:
+//  - For small sends (<= 10 recipients), sends individual POST /emails requests
+//    spaced slightly apart so mail servers don't treat them as a burst, and tracks
+//    exact per-recipient Resend IDs / errors.
+//  - For larger broadcasts (> 10), uses Resend's /emails/batch (up to 100 per call)
+//    and checks the returned ID count.
 async function sendBatchEmails(messages, idempotencyKeyPrefix) {
-  if (!Array.isArray(messages) || messages.length === 0) return { sent: 0, dryRun: DRY_RUN, batches: 0 };
+  if (!Array.isArray(messages) || messages.length === 0) return { sent: 0, failed: 0, dryRun: DRY_RUN, batches: 0, ids: [] };
 
   if (DRY_RUN) {
     console.log('[DRY_RUN] sendBatchEmails', JSON.stringify({ count: messages.length, sampleSubject: messages[0].subject }));
-    return { sent: messages.length, dryRun: true, batches: Math.ceil(messages.length / 100) };
+    return { sent: messages.length, failed: 0, dryRun: true, batches: Math.ceil(messages.length / 100), ids: [] };
   }
 
   const key = process.env.RESEND_API_KEY;
   if (!key) throw new Error('RESEND_API_KEY not configured');
 
+  if (messages.length <= 10) {
+    let sent = 0;
+    const failed = [];
+    const ids = [];
+
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i];
+      try {
+        const result = await sendEmail({
+          to: m.to,
+          subject: m.subject,
+          html: m.html,
+          headers: m.headers,
+          idempotencyKey: idempotencyKeyPrefix ? (idempotencyKeyPrefix + '-m' + i) : undefined,
+          timeoutMs: 15000,
+        });
+        sent++;
+        if (result && result.id) ids.push({ to: m.to, id: result.id });
+      } catch (err) {
+        console.error('[sendBatchEmails item failed]', m.to, err && err.message);
+        failed.push({ to: m.to, error: (err && err.message) || 'send_failed' });
+      }
+      if (i < messages.length - 1) {
+        await new Promise(r => setTimeout(r, 600));
+      }
+    }
+
+    if (sent === 0 && failed.length > 0) {
+      throw new Error('All sends failed: ' + failed[0].error);
+    }
+    return { sent, failed: failed.length, failedItems: failed, dryRun: false, batches: sent, ids };
+  }
+
   const CHUNK = 100;
   let sent = 0;
   let batches = 0;
+  const ids = [];
 
   for (let i = 0; i < messages.length; i += CHUNK) {
     const slice = messages.slice(i, i + CHUNK).map(m => {
@@ -110,11 +149,14 @@ async function sendBatchEmails(messages, idempotencyKeyPrefix) {
       throw new Error('Resend batch ' + res.status + ': ' + text);
     }
 
-    sent += slice.length;
+    const json = await res.json().catch(() => ({}));
+    const returned = Array.isArray(json && json.data) ? json.data : [];
+    returned.forEach(item => { if (item && item.id) ids.push({ id: item.id }); });
+    sent += returned.length || slice.length;
     batches++;
   }
 
-  return { sent, dryRun: false, batches };
+  return { sent, failed: Math.max(0, messages.length - sent), dryRun: false, batches, ids };
 }
 
 module.exports = { sendEmail, sendBatchEmails };
