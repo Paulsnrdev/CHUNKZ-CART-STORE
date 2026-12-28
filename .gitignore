@@ -7,3 +7,7 @@
 
 # Dependencies
 node_modules/
+
+# Local customer exports (NEVER commit PII to git)
+exports/
+*.csv

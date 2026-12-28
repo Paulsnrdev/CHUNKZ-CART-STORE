@@ -40,6 +40,8 @@ service cloud.firestore {
     match /promoCodes/{docId} { allow read, write: if isAdmin(); }   // was: any signed-in account could mint codes
     match /events/{docId}     { allow read, write: if isAdmin(); }
     match /products/{docId}   { allow read, write: if isAdmin(); }
+    match /newsletterSubscribers/{docId} { allow read, write: if isAdmin(); }
+    match /newsletterBroadcasts/{docId}  { allow read, write: if isAdmin(); }
 
     // rateLimits is used only by the server's promo limiter. It was open to everyone,
     // which let anyone reset their own counter. No rule = no browser access.

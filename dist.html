@@ -261,6 +261,34 @@
     .settings-save{background:var(--black);color:#fff;border:none;padding:10px 24px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;transition:background .15s}
     .settings-save:hover{background:#222}
     .settings-msg{font-size:12px;margin-top:10px;min-height:18px}
+    /* ── Newsletter ── */
+    .nl-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-bottom:20px}
+    .nl-stat{background:#fff;border-radius:12px;padding:18px 20px;box-shadow:0 2px 12px rgba(0,0,0,.07)}
+    .nl-stat-lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--gray-dark);margin-bottom:6px}
+    .nl-stat-val{font-size:26px;font-weight:900;color:var(--black)}
+    .nl-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:20px;margin-bottom:20px;align-items:start}
+    @media(max-width:900px){.nl-grid{grid-template-columns:1fr}}
+    .nl-card{background:#fff;border-radius:12px;padding:22px;box-shadow:0 2px 12px rgba(0,0,0,.07);margin-bottom:20px}
+    .nl-card textarea{width:100%;padding:10px 12px;border:1.5px solid var(--gray-mid);border-radius:8px;font-size:13px;font-family:inherit;outline:none;min-height:130px;resize:vertical}
+    .nl-card textarea:focus{border-color:var(--black)}
+    .nl-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+    .nl-btn-sec{background:#fff;color:var(--black);border:1.5px solid var(--gray-mid);padding:9px 16px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;transition:border-color .15s,background .15s}
+    .nl-btn-sec:hover:not(:disabled){border-color:var(--black);background:#f7f7f7}
+    .nl-btn-danger{background:var(--accent);color:#fff;border:none;padding:10px 20px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;transition:opacity .15s}
+    .nl-btn-danger:hover:not(:disabled){opacity:.9}
+    .nl-btn-sec:disabled,.nl-btn-danger:disabled,.settings-save:disabled{opacity:.55;cursor:not-allowed}
+    .nl-badge{display:inline-block;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:700}
+    .nl-badge.sub{background:#e6f6f4;color:#1d7a6e}
+    .nl-badge.unsub{background:#f3f3f3;color:#777}
+    .nl-src{font-size:11px;color:var(--gray-dark);text-transform:uppercase;letter-spacing:.4px}
+    .nl-search{padding:8px 12px;border:1.5px solid var(--gray-mid);border-radius:8px;font-size:13px;font-family:inherit;outline:none;min-width:220px}
+    .nl-search:focus{border-color:var(--black)}
+    .nl-table-wrap{overflow-x:auto}
+    .nl-table{width:100%;border-collapse:collapse;font-size:13px}
+    .nl-table th{text-align:left;padding:10px 10px;border-bottom:2px solid var(--gray-mid);font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--gray-dark);white-space:nowrap}
+    .nl-table td{padding:10px 10px;border-bottom:1px solid #f0f0f0;vertical-align:middle}
+    .nl-mini-btn{background:none;border:1px solid var(--gray-mid);border-radius:6px;padding:4px 9px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit}
+    .nl-mini-btn:hover{border-color:var(--black)}
     /* ── Discount Codes ── */
     .disc-form-card{background:#fff;border-radius:12px;padding:22px;box-shadow:0 2px 12px rgba(0,0,0,.07);margin-bottom:20px;max-width:640px}
     .disc-form-title{font-size:18px;font-weight:900;margin-bottom:20px}
@@ -454,6 +482,7 @@ service cloud.firestore {
         <button class="view-tab" id="tabMetrics" onclick="switchView('metrics',this)">Metrics</button>
         <button class="view-tab" id="tabReviews" onclick="switchView('reviews',this)">Reviews</button>
         <button class="view-tab" id="tabSettings" onclick="switchView('settings',this)">Settings</button>
+        <button class="view-tab" id="tabNewsletter" onclick="switchView('newsletter',this)">Newsletter</button>
         <button class="view-tab" id="tabDiscounts" onclick="switchView('discounts',this)">Discounts</button>
       </div>
     </div>
@@ -679,6 +708,117 @@ service cloud.firestore {
         </div>
         <button class="settings-save" onclick="savePromoSettings()">Save Settings</button>
         <div class="settings-msg" id="settingsMsg"></div>
+      </div>
+    </div>
+
+    <!-- ═══ NEWSLETTER VIEW ═══ -->
+    <div id="newsletterContent" style="display:none">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px">
+        <div class="section-title">Newsletter</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="nl-btn-sec" id="nlSyncBtn" onclick="syncNewsletterFromOrders()">Sync from Orders</button>
+          <button class="nl-btn-sec" onclick="exportNewsletterCsv()">Export CSV</button>
+          <button class="refresh-btn" onclick="newsletterLoaded=false;loadNewsletter()">↻ Refresh</button>
+        </div>
+      </div>
+
+      <div class="nl-stats">
+        <div class="nl-stat"><div class="nl-stat-lbl">Subscribed</div><div class="nl-stat-val" id="nlCountSub">—</div></div>
+        <div class="nl-stat"><div class="nl-stat-lbl">Unsubscribed</div><div class="nl-stat-val" id="nlCountUnsub">—</div></div>
+        <div class="nl-stat"><div class="nl-stat-lbl">Total List</div><div class="nl-stat-val" id="nlCountTotal">—</div></div>
+        <div class="nl-stat"><div class="nl-stat-lbl">Broadcasts Sent</div><div class="nl-stat-val" id="nlCountBcast">—</div></div>
+      </div>
+
+      <div class="nl-grid">
+        <div class="nl-card" style="margin-bottom:0">
+          <div class="settings-title">Send Broadcast</div>
+          <div class="settings-sub">Uses the Chunkz branded email template and automatically adds a one-click unsubscribe link for every recipient.</div>
+          <div class="settings-row">
+            <div class="settings-field" style="flex:1 1 100%">
+              <label>Subject *</label>
+              <input type="text" id="nlSubject" placeholder="New drop just landed 🔥" maxlength="150">
+            </div>
+          </div>
+          <div class="settings-row">
+            <div class="settings-field">
+              <label>Eyebrow Label (optional)</label>
+              <input type="text" id="nlEyebrow" placeholder="e.g. NEW DROP." maxlength="60">
+            </div>
+            <div class="settings-field">
+              <label>Headline (optional)</label>
+              <input type="text" id="nlHeadline" placeholder="Fresh pieces, limited run." maxlength="140">
+            </div>
+          </div>
+          <div class="settings-field" style="margin-bottom:14px">
+            <label>Message Body *</label>
+            <textarea id="nlBody" placeholder="Write your update here. Blank lines start a new paragraph."></textarea>
+          </div>
+          <div class="settings-row">
+            <div class="settings-field">
+              <label>CTA Button Label (optional)</label>
+              <input type="text" id="nlCtaLabel" placeholder="e.g. SHOP THE DROP" maxlength="40">
+            </div>
+            <div class="settings-field">
+              <label>CTA URL (optional)</label>
+              <input type="text" id="nlCtaUrl" placeholder="https://chunkzthebrand.com" maxlength="300">
+            </div>
+          </div>
+          <div class="nl-actions">
+            <button class="nl-btn-sec" id="nlTestBtn" onclick="sendNewsletter('test')">Send Test to Me</button>
+            <button class="nl-btn-danger" id="nlSendBtn" onclick="sendNewsletter('send')">Send to Subscribers</button>
+          </div>
+          <div class="settings-msg" id="nlSendMsg"></div>
+        </div>
+
+        <div>
+          <div class="nl-card">
+            <div class="settings-title">Add Subscriber</div>
+            <div class="settings-sub">Manually add someone to your newsletter list.</div>
+            <div class="settings-row">
+              <div class="settings-field" style="flex:1 1 100%">
+                <label>Email *</label>
+                <input type="email" id="nlAddEmail" placeholder="name@example.com">
+              </div>
+              <div class="settings-field" style="flex:1 1 100%">
+                <label>Name (optional)</label>
+                <input type="text" id="nlAddName" placeholder="Full name">
+              </div>
+            </div>
+            <button class="settings-save" onclick="addNewsletterSubscriber()">Add Subscriber</button>
+            <div class="settings-msg" id="nlAddMsg"></div>
+          </div>
+
+          <div class="nl-card" style="margin-bottom:0">
+            <div class="settings-title">Recent Broadcasts</div>
+            <div class="settings-sub">Last 10 newsletter sends.</div>
+            <div id="nlBroadcastList" style="font-size:13px;color:var(--gray-dark)">No broadcasts sent yet.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="nl-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+          <div>
+            <div class="settings-title" style="margin-bottom:0">Subscribers</div>
+            <div style="font-size:12px;color:var(--gray-dark)" id="nlListMeta">Loading…</div>
+          </div>
+          <input type="search" class="nl-search" id="nlSearch" placeholder="Filter by email, name, or source…" oninput="renderNewsletterTable()">
+        </div>
+        <div class="nl-table-wrap">
+          <table class="nl-table">
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Name</th>
+                <th>Source</th>
+                <th>Status</th>
+                <th>Added</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="nlSubBody"><tr><td colspan="6" style="padding:18px;color:var(--gray-dark)">Loading…</td></tr></tbody>
+          </table>
+        </div>
       </div>
     </div>
 
@@ -1349,8 +1489,11 @@ function esc(s) {
 var txLoaded       = false;
 var metricsLoaded  = false;
 var reviewsLoaded   = false;
-var settingsLoaded  = false;
-var discountsLoaded = false;
+var settingsLoaded   = false;
+var newsletterLoaded = false;
+var _nlSubscribers   = [];
+var _nlBroadcasts    = [];
+var discountsLoaded  = false;
 var _editingCode    = null;
 var _discCache      = {};
 
@@ -1358,7 +1501,7 @@ function switchView(view, btn) {
   document.querySelectorAll('.view-tab').forEach(function(b) { b.classList.remove('active'); });
   btn.classList.add('active');
 
-  var ids = ['dataContent','txContent','metricsContent','reviewsContent','settingsContent','discountsContent'];
+  var ids = ['dataContent','txContent','metricsContent','reviewsContent','settingsContent','newsletterContent','discountsContent'];
   ids.forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.style.display = 'none';
@@ -1385,6 +1528,9 @@ function switchView(view, btn) {
   } else if (view === 'settings') {
     document.getElementById('settingsContent').style.display = 'block';
     if (!settingsLoaded) { settingsLoaded = true; loadPromoSettings(); }
+  } else if (view === 'newsletter') {
+    document.getElementById('newsletterContent').style.display = 'block';
+    if (!newsletterLoaded) { newsletterLoaded = true; loadNewsletter(); }
   } else if (view === 'discounts') {
     document.getElementById('discountsContent').style.display = 'block';
     if (!discountsLoaded) { discountsLoaded = true; loadDiscountCodes(); }
@@ -2108,6 +2254,212 @@ async function savePromoSettings() {
     msg.style.color = 'var(--accent)'; msg.textContent = 'Error: ' + e.message;
   }
   setTimeout(function() { msg.textContent = ''; }, 3000);
+}
+
+/* ═══════════════════════════════════════════════════
+   NEWSLETTER
+═══════════════════════════════════════════════════ */
+async function loadNewsletter() {
+  var tok = await getIdToken();
+  if (!tok) return;
+  try {
+    var resp = await fetch('/api/admin?action=newsletter', { headers: { Authorization: 'Bearer ' + tok } });
+    var data = await resp.json();
+    if (!data.ok) throw new Error(data.error || 'Failed to load newsletter');
+    _nlSubscribers = data.subscribers || [];
+    _nlBroadcasts  = data.broadcasts  || [];
+    var c = data.counts || { total: 0, subscribed: 0, unsubscribed: 0 };
+    document.getElementById('nlCountSub').textContent   = c.subscribed;
+    document.getElementById('nlCountUnsub').textContent = c.unsubscribed;
+    document.getElementById('nlCountTotal').textContent = c.total;
+    document.getElementById('nlCountBcast').textContent = _nlBroadcasts.length;
+    document.getElementById('nlSendBtn').textContent    = 'Send to ' + c.subscribed + ' Subscriber' + (c.subscribed === 1 ? '' : 's');
+    renderNewsletterBroadcasts();
+    renderNewsletterTable();
+  } catch (e) {
+    document.getElementById('nlSubBody').innerHTML = '<tr><td colspan="6" style="padding:18px;color:var(--accent)">' + esc(e.message) + '</td></tr>';
+  }
+}
+
+function renderNewsletterBroadcasts() {
+  var el = document.getElementById('nlBroadcastList');
+  if (!_nlBroadcasts.length) { el.textContent = 'No broadcasts sent yet.'; return; }
+  el.innerHTML = _nlBroadcasts.map(function(b) {
+    var dt = b.sentAt ? new Date(b.sentAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    return '<div style="padding:9px 0;border-bottom:1px solid #f0f0f0">' +
+      '<div style="font-weight:700;color:var(--black)">' + esc(b.subject || '') + (b.dryRun ? ' <span class="nl-badge unsub">DRY RUN</span>' : '') + '</div>' +
+      '<div style="font-size:11px;color:var(--gray-dark);margin-top:2px">' + (b.recipientCount || 0) + ' recipients · ' + esc(dt) + '</div>' +
+    '</div>';
+  }).join('');
+}
+
+function renderNewsletterTable() {
+  var q = (document.getElementById('nlSearch').value || '').trim().toLowerCase();
+  var rows = _nlSubscribers.filter(function(s) {
+    if (!q) return true;
+    return (s.email || '').toLowerCase().includes(q)
+      || (s.name || '').toLowerCase().includes(q)
+      || (s.source || '').toLowerCase().includes(q);
+  });
+  document.getElementById('nlListMeta').textContent = 'Showing ' + rows.length + ' of ' + _nlSubscribers.length;
+  var body = document.getElementById('nlSubBody');
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="6" style="padding:18px;color:var(--gray-dark)">No matching subscribers.</td></tr>';
+    return;
+  }
+  body.innerHTML = rows.map(function(s) {
+    var isSub = s.status === 'subscribed';
+    var dt = s.createdAt ? new Date(s.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+    var nextStatus = isSub ? 'unsubscribed' : 'subscribed';
+    var btnLabel = isSub ? 'Unsubscribe' : 'Resubscribe';
+    return '<tr>' +
+      '<td style="font-weight:600">' + esc(s.email) + '</td>' +
+      '<td>' + esc(s.name || '—') + '</td>' +
+      '<td><span class="nl-src">' + esc((s.source || '').replace(/_/g, ' ')) + '</span></td>' +
+      '<td><span class="nl-badge ' + (isSub ? 'sub' : 'unsub') + '">' + (isSub ? 'Subscribed' : 'Unsubscribed') + '</span></td>' +
+      '<td style="white-space:nowrap;color:var(--gray-dark)">' + esc(dt) + '</td>' +
+      '<td style="text-align:right"><button class="nl-mini-btn" onclick="setSubscriberStatus(' + JSON.stringify(s.email).replace(/"/g, '&quot;') + ',\'' + nextStatus + '\')">' + btnLabel + '</button></td>' +
+    '</tr>';
+  }).join('');
+}
+
+async function addNewsletterSubscriber() {
+  var tok = await getIdToken();
+  if (!tok) return;
+  var email = (document.getElementById('nlAddEmail').value || '').trim();
+  var name  = (document.getElementById('nlAddName').value || '').trim();
+  var msg   = document.getElementById('nlAddMsg');
+  if (!email) { msg.style.color = 'var(--accent)'; msg.textContent = 'Enter an email address.'; return; }
+  msg.style.color = 'var(--gray-dark)'; msg.textContent = 'Saving…';
+  try {
+    var resp = await fetch('/api/admin?action=newsletter', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'add', email: email, name: name }),
+    });
+    var data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Failed');
+    document.getElementById('nlAddEmail').value = '';
+    document.getElementById('nlAddName').value  = '';
+    msg.style.color = 'var(--success)'; msg.textContent = data.updated ? 'Subscriber updated.' : 'Subscriber added.';
+    loadNewsletter();
+  } catch (e) {
+    msg.style.color = 'var(--accent)'; msg.textContent = e.message;
+  }
+}
+
+async function setSubscriberStatus(email, status) {
+  var tok = await getIdToken();
+  if (!tok) return;
+  try {
+    var resp = await fetch('/api/admin?action=newsletter', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'set-status', email: email, status: status }),
+    });
+    var data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Failed');
+    loadNewsletter();
+  } catch (e) {
+    alert('Error: ' + e.message);
+  }
+}
+
+async function syncNewsletterFromOrders() {
+  var tok = await getIdToken();
+  if (!tok) return;
+  var btn = document.getElementById('nlSyncBtn');
+  var msg = document.getElementById('nlSendMsg');
+  btn.disabled = true; btn.textContent = 'Syncing…';
+  try {
+    var resp = await fetch('/api/admin?action=newsletter', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'import-orders', paidOnly: true }),
+    });
+    var data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Failed');
+    msg.style.color = 'var(--success)';
+    msg.textContent = 'Synced orders: ' + data.added + ' added, ' + data.skippedExisting + ' already on list' + (data.skippedOptedOut ? ', ' + data.skippedOptedOut + ' opted out' : '') + (data.skippedUnpaid ? ', ' + data.skippedUnpaid + ' unpaid skipped' : '') + '.';
+    loadNewsletter();
+  } catch (e) {
+    msg.style.color = 'var(--accent)'; msg.textContent = 'Sync error: ' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Sync from Orders';
+  }
+}
+
+async function sendNewsletter(mode) {
+  var tok = await getIdToken();
+  if (!tok) return;
+  var subject  = (document.getElementById('nlSubject').value || '').trim();
+  var eyebrow  = (document.getElementById('nlEyebrow').value || '').trim();
+  var headline = (document.getElementById('nlHeadline').value || '').trim();
+  var body     = (document.getElementById('nlBody').value || '').trim();
+  var ctaLabel = (document.getElementById('nlCtaLabel').value || '').trim();
+  var ctaUrl   = (document.getElementById('nlCtaUrl').value || '').trim();
+  var msg      = document.getElementById('nlSendMsg');
+
+  if (!subject || !body) {
+    msg.style.color = 'var(--accent)';
+    msg.textContent = 'Subject and message body are required.';
+    return;
+  }
+
+  var activeCount = _nlSubscribers.filter(function(s) { return s.status === 'subscribed'; }).length;
+  if (mode === 'send') {
+    if (!activeCount) { msg.style.color = 'var(--accent)'; msg.textContent = 'No subscribed recipients yet.'; return; }
+    if (!confirm('Send "' + subject + '" to ' + activeCount + ' subscribed recipient' + (activeCount === 1 ? '' : 's') + '?')) return;
+  }
+
+  var btn = document.getElementById(mode === 'test' ? 'nlTestBtn' : 'nlSendBtn');
+  var origLabel = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Sending…';
+  msg.style.color = 'var(--gray-dark)'; msg.textContent = '';
+
+  try {
+    var resp = await fetch('/api/admin?action=newsletter', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: mode, subject: subject, eyebrow: eyebrow, headline: headline, body: body, ctaLabel: ctaLabel, ctaUrl: ctaUrl, confirm: mode === 'send' }),
+    });
+    var data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Failed to send');
+    msg.style.color = 'var(--success)';
+    if (mode === 'test') {
+      msg.textContent = 'Test email sent to ' + data.sentTo + '.';
+    } else {
+      msg.textContent = (data.dryRun ? '[DRY RUN] ' : '') + 'Broadcast sent to ' + data.sent + ' subscriber' + (data.sent === 1 ? '' : 's') + '.';
+      loadNewsletter();
+    }
+  } catch (e) {
+    msg.style.color = 'var(--accent)';
+    msg.textContent = e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origLabel;
+  }
+}
+
+function exportNewsletterCsv() {
+  if (!_nlSubscribers.length) { alert('No subscribers loaded yet.'); return; }
+  function cell(v) {
+    var s = String(v == null ? '' : v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  var lines = ['email,name,status,source,orderCount,createdAt'];
+  _nlSubscribers.forEach(function(s) {
+    lines.push([s.email, s.name, s.status, s.source, s.orderCount || 0, s.createdAt].map(cell).join(','));
+  });
+  var blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8;' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = 'chunkz-newsletter-subscribers.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 /* ═══════════════════════════════════════════════════

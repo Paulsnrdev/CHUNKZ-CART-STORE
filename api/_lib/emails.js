@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const SITE_URL = process.env.SITE_URL || 'https://chunkzthebrand.com';
 
@@ -68,8 +68,9 @@ function ctaButton(label, url, bgColor) {
 </tr>`;
 }
 
-function emailWrapper({ preheader, token, bodyRows }) {
-  const unsubUrl = SITE_URL + '/api/opt-out?token=' + token;
+function emailWrapper({ preheader, token, unsubUrl: customUnsubUrl, unsubLabel, bodyRows }) {
+  const unsubUrl = customUnsubUrl || (SITE_URL + '/api/opt-out?token=' + token);
+  const footerLinkText = unsubLabel || 'Unsubscribe from follow-up emails';
   return `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
@@ -121,7 +122,7 @@ a[x-apple-data-detectors] { color:inherit!important; text-decoration:none!import
                     <tr>
                       <td align="center">
                         <p style="margin:0 0 6px;font-family:'Segoe UI',Arial,sans-serif;font-size:12px;color:#444444;line-height:1.5;">Chunkz &middot; Urban streetwear. Nationwide.</p>
-                        <a href="${unsubUrl}" style="font-family:'Segoe UI',Arial,sans-serif;font-size:12px;color:#444444;text-decoration:underline;">Unsubscribe from follow-up emails</a>
+                        <a href="${unsubUrl}" style="font-family:'Segoe UI',Arial,sans-serif;font-size:12px;color:#444444;text-decoration:underline;">${footerLinkText}</a>
                       </td>
                     </tr>
                   </table>
@@ -678,4 +679,52 @@ ${trackingBlock}
   };
 }
 
-module.exports = { buildDay0, buildDay3, buildDay6, buildDay8, buildAwaitingPaymentReminder, buildConfirmed, buildProcessing, buildDispatched };
+// ── Newsletter broadcast ──────────────────────────────────────────────────────
+function safeHttpUrl(url) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  if (s.startsWith('/')) return SITE_URL + s;
+  if (/^https?:\/\//i.test(s)) return s;
+  return '';
+}
+
+function buildNewsletter({ subject, preheader, eyebrow, headline, body, ctaLabel, ctaUrl, unsubUrl }) {
+  const safeEyebrow = eyebrow ? escHtml(String(eyebrow).trim()) : '';
+  const safeHeadline = headline ? escHtml(String(headline).trim()) : '';
+  const paragraphs = String(body || '')
+    .split(/\n{2,}/)
+    .map(p => p.trim())
+    .filter(Boolean)
+    .map(p => `<p style="margin:0 0 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#b0b0b0;line-height:1.7;">${escHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+
+  const safeCtaUrl = safeHttpUrl(ctaUrl);
+  const safeCtaLabel = ctaLabel ? escHtml(String(ctaLabel).trim()) : '';
+
+  const bodyRows = `
+<tr>
+  <td class="cp" style="padding:36px 32px 0;">
+    ${safeEyebrow ? `<p style="margin:0 0 8px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:#a10606;">${safeEyebrow}</p>` : ''}
+    ${safeHeadline ? `<p style="margin:0 0 18px;font-family:'Segoe UI',Arial,sans-serif;font-size:24px;font-weight:800;color:#ffffff;line-height:1.25;">${safeHeadline}</p>` : ''}
+    ${paragraphs}
+  </td>
+</tr>
+${safeCtaUrl && safeCtaLabel ? ctaButton(safeCtaLabel + ' &rarr;', safeCtaUrl) : ''}
+<tr>
+  <td class="cp" style="padding:22px 32px 0;">
+    <p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;color:#555555;line-height:1.6;">Follow us on Instagram <a href="https://instagram.com/chunkz_thebrand" style="color:#a10606;text-decoration:none;font-weight:700;">@chunkz_thebrand</a> for early previews.</p>
+  </td>
+</tr>`;
+
+  return {
+    subject: String(subject || 'Update from Chunkz').trim(),
+    html: emailWrapper({
+      preheader: preheader || String(headline || subject || 'Latest from Chunkz.').trim(),
+      unsubUrl: unsubUrl || SITE_URL,
+      unsubLabel: 'Unsubscribe from the Chunkz newsletter',
+      bodyRows,
+    }),
+  };
+}
+
+module.exports = { buildDay0, buildDay3, buildDay6, buildDay8, buildAwaitingPaymentReminder, buildConfirmed, buildProcessing, buildDispatched, buildNewsletter };

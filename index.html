@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -513,7 +513,12 @@
     .qty-step.lg button{width:40px;height:38px;font-size:19px}
     .qty-step.lg span{min-width:32px;font-size:14px}
     .qty-row{display:flex;align-items:center;justify-content:space-between;margin:6px 0 14px;font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase}
-    .clear-cart-btn{display:block;margin:10px auto 0;background:none;border:none;color:#888;font-size:12px;font-weight:600;cursor:pointer;text-decoration:underline;font-family:inherit}
+    .cart-foot-actions{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:11px}
+    .cart-foot-sep{color:#ccc;font-size:12px;user-select:none}
+    .copy-cart-btn{display:inline-flex;align-items:center;gap:5px;background:none;border:none;color:#555;font-size:12px;font-weight:600;cursor:pointer;text-decoration:underline;font-family:inherit;padding:0;transition:color .15s}
+    .copy-cart-btn:hover{color:var(--black)}
+    .copy-cart-btn.copied{color:#2a9d8f;text-decoration:none}
+    .clear-cart-btn{display:inline-block;margin:0;background:none;border:none;color:#888;font-size:12px;font-weight:600;cursor:pointer;text-decoration:underline;font-family:inherit;padding:0}
     .clear-cart-btn:hover{color:var(--accent)}
     .cp-head-right{display:flex;align-items:center;gap:14px}
     .cp-close{background:none;border:none;color:#fff;font-size:18px;cursor:pointer;line-height:1;padding:0}
@@ -570,6 +575,21 @@
     .ft-col ul{list-style:none;display:flex;flex-direction:column;gap:12px}
     .ft-col ul li a{color:#8892a4;text-decoration:none;font-size:13px;transition:color .2s}
     .ft-col ul li a:hover{color:#fff}
+    .ft-nl{max-width:1400px;margin:0 auto;padding:28px 0;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+    .ft-nl-copy h4{font-size:15px;font-weight:800;color:#fff;letter-spacing:.4px;margin-bottom:4px}
+    .ft-nl-copy p{font-size:13px;color:#8892a4;line-height:1.5}
+    .ft-nl-form{display:flex;gap:8px;width:100%;max-width:420px;align-items:stretch}
+    .ft-nl-form input{flex:1;min-width:0;padding:11px 14px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font-size:13px;font-family:inherit;outline:none;transition:border-color .2s}
+    .ft-nl-form input::placeholder{color:#6b7280}
+    .ft-nl-form input:focus{border-color:var(--accent)}
+    .ft-nl-btn{background:var(--accent);color:#fff;border:none;padding:0 20px;border-radius:8px;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;cursor:pointer;white-space:nowrap;transition:background .2s}
+    .ft-nl-btn:hover:not(:disabled){background:#c1121f}
+    .ft-nl-btn:disabled{opacity:.6;cursor:not-allowed}
+    .ft-nl-msg{font-size:12px;margin-top:8px;min-height:16px;color:#8892a4}
+    .ft-nl-msg.ok{color:#4ade80}
+    .ft-nl-msg.err{color:#f87171}
+    .nl-optin{display:flex;align-items:flex-start;gap:9px;font-size:12px;color:#555;line-height:1.45;cursor:pointer;font-weight:500;text-transform:none;letter-spacing:0}
+    .nl-optin input{width:auto;margin-top:2px;accent-color:var(--accent);flex-shrink:0}
     .ft-bottom{max-width:1400px;margin:0 auto;padding:20px 0;border-top:1px solid rgba(255,255,255,.08);text-align:center}
     .ft-bottom p{color:#4a5568;font-size:13px}
     @media(max-width:768px){
@@ -830,7 +850,11 @@
           <span id="deskTotal">₦0</span>
         </div>
         <button class="checkout-btn" onclick="openCheckout()">CHECKOUT →</button>
-        <button class="clear-cart-btn" onclick="clearCart()">Clear cart</button>
+        <div class="cart-foot-actions">
+          <button type="button" class="copy-cart-btn" onclick="copyCartLink(this)"><i class="fas fa-link" aria-hidden="true"></i> Copy cart link</button>
+          <span class="cart-foot-sep" aria-hidden="true">·</span>
+          <button type="button" class="clear-cart-btn" onclick="clearCart()">Clear cart</button>
+        </div>
       </div>
     </div>
   </div>
@@ -939,6 +963,19 @@
       </ul>
     </div>
   </div>
+  <div class="ft-nl" id="newsletter">
+    <div class="ft-nl-copy">
+      <h4>First dibs on new drops</h4>
+      <p>Restocks, early access, and private offers. No spam, unsubscribe anytime.</p>
+    </div>
+    <div style="width:100%;max-width:420px">
+      <form class="ft-nl-form" onsubmit="subscribeNewsletter(event)">
+        <input type="email" id="nlEmail" required placeholder="Enter your email" aria-label="Email address for newsletter">
+        <button type="submit" class="ft-nl-btn" id="nlBtn">Join</button>
+      </form>
+      <div class="ft-nl-msg" id="nlMsg" role="status" aria-live="polite"></div>
+    </div>
+  </div>
   <div class="ft-bottom">
     <p>© 2026 Chunkz. All rights reserved.</p>
   </div>
@@ -959,7 +996,11 @@
       <span id="mobileTotal">₦0</span>
     </div>
     <button class="checkout-btn" onclick="closeDrawer();closeGallery();openCheckout()">CHECKOUT →</button>
-    <button class="clear-cart-btn" onclick="clearCart()">Clear cart</button>
+    <div class="cart-foot-actions">
+      <button type="button" class="copy-cart-btn" onclick="copyCartLink(this)"><i class="fas fa-link" aria-hidden="true"></i> Copy cart link</button>
+      <span class="cart-foot-sep" aria-hidden="true">·</span>
+      <button type="button" class="clear-cart-btn" onclick="clearCart()">Clear cart</button>
+    </div>
   </div>
 </div>
 <div class="overlay" id="overlay" onclick="closeDrawer()"></div>
@@ -1083,6 +1124,12 @@
             <button type="button" id="promoApplyBtn" onclick="applyPromoCode()" style="background:var(--black);color:#fff;border:none;padding:0 16px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;letter-spacing:.5px;white-space:nowrap">Apply</button>
           </div>
           <div id="promoMsg" style="display:none;font-size:12px;margin-top:6px;font-weight:600"></div>
+        </div>
+        <div class="fg" style="margin-top:4px">
+          <label class="nl-optin">
+            <input type="checkbox" id="cNewsletter">
+            <span>Email me about new drops, restocks &amp; exclusive offers.</span>
+          </label>
         </div>
         <button type="submit" class="place-btn" id="placeBtn">PLACE ORDER & PAY →</button>
       </form>
@@ -2375,6 +2422,199 @@ function clearCart() {
   showToast('Cart cleared');
 }
 
+/* ── Copy / share cart link ── */
+var pendingSharedCart = new URLSearchParams(window.location.search).get('cart') || '';
+var _sharedCartApplied = false;
+
+function encodeCartShare(items) {
+  var compact = items.map(function(i) {
+    return [i.pid || '', i.src || '', i.size || 'To be filled', clampQty(i.qty)];
+  });
+  var json = JSON.stringify(compact);
+  var bytes = new TextEncoder().encode(json);
+  var bin = '';
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeCartShare(token) {
+  if (!token || token.length > 4000) return [];
+  var b64 = token.replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  var bin = atob(b64);
+  var bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  var arr = JSON.parse(new TextDecoder().decode(bytes));
+  if (!Array.isArray(arr)) return [];
+  return arr.slice(0, 30).filter(function(r) { return Array.isArray(r) && r.length >= 2; });
+}
+
+function copyCartLink(btn) {
+  if (!cart.length) { showToast('Your cart is empty'); return; }
+  var url = window.location.origin + window.location.pathname + '?cart=' + encodeCartShare(cart);
+  function onCopied() {
+    showToast('Cart link copied! Send it to anyone.');
+    if (btn) {
+      var orig = btn.innerHTML;
+      btn.classList.add('copied');
+      btn.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i> Link copied!';
+      clearTimeout(btn._cpTimer);
+      btn._cpTimer = setTimeout(function() {
+        btn.classList.remove('copied');
+        btn.innerHTML = orig;
+      }, 2200);
+    }
+  }
+  function fallbackCopy() {
+    var ta = document.createElement('textarea');
+    ta.value = url;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); onCopied(); } catch(e) { prompt('Copy your cart link:', url); }
+    document.body.removeChild(ta);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(onCopied).catch(fallbackCopy);
+  } else {
+    fallbackCopy();
+  }
+}
+
+function applySharedCartIfPending() {
+  if (_sharedCartApplied || !pendingSharedCart) return;
+  _sharedCartApplied = true;
+  // Clean ?cart= from URL bar so refreshes don't keep overwriting the user's cart
+  try {
+    var cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('cart');
+    history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+  } catch(e) {}
+
+  var raw;
+  try { raw = decodeCartShare(pendingSharedCart); } catch(e) { raw = []; }
+  if (!raw.length) { showToast('This cart link is invalid or expired'); return; }
+
+  function findEntry(catKey, src) {
+    function idxIn(k) {
+      var c = catalog[k];
+      if (!c || !c.images) return -1;
+      for (var j = 0; j < c.images.length; j++) if (imgSrc(c.images[j]) === src) return j;
+      return -1;
+    }
+    var idx = src ? idxIn(catKey) : 0;
+    if (idx < 0 && src) {
+      for (var k in catalog) {
+        if (k === 'new-arrivals') continue;
+        var j = idxIn(k);
+        if (j >= 0) { catKey = k; idx = j; break; }
+      }
+    }
+    if (!catalog[catKey] || (src && idx < 0)) return null;
+    return { catKey: catKey, idx: idx, cat: catalog[catKey], entry: (src && catalog[catKey].images) ? (catalog[catKey].images[idx] || null) : null };
+  }
+
+  var built = [];
+  var skipped = 0;
+  var merged = {};
+  raw.forEach(function(row) {
+    var pid = String(row[0] || '');
+    var src = String(row[1] || '');
+    var size = String(row[2] || 'To be filled').slice(0, 30) || 'To be filled';
+    var qty = clampQty(row[3]);
+    var found = findEntry(pid, src);
+    if (!found) { skipped++; return; }
+    var cat = found.cat, entry = found.entry;
+    var itemSrc = entry ? imgSrc(entry) : null;
+    var pr = entry ? getPrice({ prices: imgPrices(cat, entry) }) : getPrice(cat);
+    if (!pr) { skipped++; return; }
+    var surcharge = size === 'XXL' ? (XXL_SURCHARGE[pr.currency] || XXL_SURCHARGE['USD']) : 0;
+    var itemKey = entry ? (found.catKey + '_' + found.idx + '_' + size) : (found.catKey + '_' + size);
+    if (merged[itemKey]) {
+      merged[itemKey].qty = clampQty(merged[itemKey].qty + qty);
+      return;
+    }
+    var itemName = entry ? (cat.title + ' — ' + (entry.name || cleanImageName(itemSrc))) : cat.title;
+    var item = {
+      key: itemKey,
+      pid: found.catKey,
+      src: itemSrc,
+      name: itemName,
+      size: size,
+      basePrice: pr.amount,
+      surcharge: surcharge,
+      ngnRef: pr.ngnRef,
+      symbol: pr.symbol,
+      currency: pr.currency,
+      qty: qty,
+    };
+    item.price = cartUnitPrice(item);
+    merged[itemKey] = item;
+    built.push(item);
+  });
+
+  if (!built.length) {
+    showToast('Those shared items are no longer available');
+    return;
+  }
+
+  if (cart.length) {
+    var replace = confirm('This link has ' + built.length + ' shared item' + (built.length !== 1 ? 's' : '') + '. Replace your current cart?');
+    if (!replace) return;
+  }
+
+  cart = built;
+  saveCart();
+  var wrap = document.getElementById('mainWrap');
+  if (wrap) wrap.classList.remove('cart-closed');
+  refreshCartUI();
+  if (window.innerWidth <= 1040) openDrawer();
+  showToast(
+    'Loaded ' + cartCount() + ' shared item' + (cartCount() !== 1 ? 's' : '') + ' into your cart' +
+    (skipped ? ' (' + skipped + ' unavailable)' : '')
+  );
+}
+
+/* ── Newsletter signup ── */
+async function subscribeNewsletter(e) {
+  e.preventDefault();
+  var input = document.getElementById('nlEmail');
+  var btn = document.getElementById('nlBtn');
+  var msg = document.getElementById('nlMsg');
+  var email = (input.value || '').trim();
+  if (!email) return;
+
+  btn.disabled = true;
+  btn.textContent = '...';
+  msg.className = 'ft-nl-msg';
+  msg.textContent = '';
+
+  try {
+    var res = await fetch('/api/opt-out?action=subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, source: 'footer' }),
+    });
+    var data = await res.json().catch(function() { return {}; });
+    if (res.ok && data.ok) {
+      msg.className = 'ft-nl-msg ok';
+      msg.textContent = data.message || "You're in — watch your inbox for new drops.";
+      if (!data.alreadySubscribed) input.value = '';
+    } else {
+      msg.className = 'ft-nl-msg err';
+      msg.textContent = data.error || 'Could not subscribe right now. Please try again.';
+    }
+  } catch (err) {
+    msg.className = 'ft-nl-msg err';
+    msg.textContent = 'Network error. Please try again.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Join';
+  }
+}
+
 /* Close the desktop cart column; the header Cart button (or adding an item) brings it back. */
 function closeCartPanel() {
   var wrap = document.getElementById('mainWrap');
@@ -2879,6 +3119,14 @@ async function submitOrder(e) {
     });
 
     if (res.ok) {
+      var nlCheck = document.getElementById('cNewsletter');
+      if (nlCheck && nlCheck.checked && email) {
+        fetch('/api/opt-out?action=subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email, name: name, source: 'checkout' }),
+        }).catch(function() {});
+      }
       const payMethod = document.querySelector('input[name="payMethod"]:checked')?.value || 'paystack';
       customer         = { name, email, phone, address };
       checkoutAmount   = finalTotal;
@@ -3293,7 +3541,10 @@ if (FIREBASE_READY) {
       maybeOpenNewArrivalsRoute();
       restoreOpenViews(openViews);
     }
-  }).catch(function() {});
+    applySharedCartIfPending();
+  }).catch(function() { applySharedCartIfPending(); });
+} else {
+  applySharedCartIfPending();
 }
 
 // Admin "Sale Discount" (catalog-admin): applies to displayed AND charged prices.

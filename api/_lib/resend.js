@@ -23,7 +23,7 @@ function htmlToText(html) {
 }
 
 // idempotencyKey: Resend sends only one email per key (24 h), so a retry can't send it twice.
-async function sendEmail({ to, subject, html, idempotencyKey, timeoutMs }) {
+async function sendEmail({ to, subject, html, headers, idempotencyKey, timeoutMs }) {
   if (DRY_RUN) {
     console.log('[DRY_RUN] sendEmail', JSON.stringify({ to, subject, htmlLength: html ? html.length : 0 }));
     return { id: 'dry-run-' + Date.now() };
@@ -32,6 +32,16 @@ async function sendEmail({ to, subject, html, idempotencyKey, timeoutMs }) {
   const key = process.env.RESEND_API_KEY;
   if (!key) throw new Error('RESEND_API_KEY not configured');
 
+  const payload = {
+    from:     FROM_ADDRESS,
+    reply_to: REPLY_TO,
+    to:       Array.isArray(to) ? to : [to],
+    subject,
+    html,
+    text:     htmlToText(html),
+  };
+  if (headers && typeof headers === 'object') payload.headers = headers;
+
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: Object.assign({
@@ -39,14 +49,7 @@ async function sendEmail({ to, subject, html, idempotencyKey, timeoutMs }) {
       'Content-Type': 'application/json',
     }, idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
-    body: JSON.stringify({
-      from:     FROM_ADDRESS,
-      reply_to: REPLY_TO,
-      to:       Array.isArray(to) ? to : [to],
-      subject,
-      html,
-      text:     htmlToText(html),
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
@@ -57,4 +60,61 @@ async function sendEmail({ to, subject, html, idempotencyKey, timeoutMs }) {
   return res.json();
 }
 
-module.exports = { sendEmail };
+// Sends up to 100 emails per Resend batch request. Returns total accepted count.
+async function sendBatchEmails(messages, idempotencyKeyPrefix) {
+  if (!Array.isArray(messages) || messages.length === 0) return { sent: 0, dryRun: DRY_RUN, batches: 0 };
+
+  if (DRY_RUN) {
+    console.log('[DRY_RUN] sendBatchEmails', JSON.stringify({ count: messages.length, sampleSubject: messages[0].subject }));
+    return { sent: messages.length, dryRun: true, batches: Math.ceil(messages.length / 100) };
+  }
+
+  const key = process.env.RESEND_API_KEY;
+  if (!key) throw new Error('RESEND_API_KEY not configured');
+
+  const CHUNK = 100;
+  let sent = 0;
+  let batches = 0;
+
+  for (let i = 0; i < messages.length; i += CHUNK) {
+    const slice = messages.slice(i, i + CHUNK).map(m => {
+      const payload = {
+        from:     FROM_ADDRESS,
+        reply_to: REPLY_TO,
+        to:       Array.isArray(m.to) ? m.to : [m.to],
+        subject:  m.subject,
+        html:     m.html,
+        text:     htmlToText(m.html),
+      };
+      if (m.headers && typeof m.headers === 'object') payload.headers = m.headers;
+      return payload;
+    });
+
+    const reqHeaders = {
+      'Authorization': 'Bearer ' + key,
+      'Content-Type': 'application/json',
+    };
+    if (idempotencyKeyPrefix) {
+      reqHeaders['Idempotency-Key'] = idempotencyKeyPrefix + '-b' + batches;
+    }
+
+    const res = await fetch('https://api.resend.com/emails/batch', {
+      method: 'POST',
+      headers: reqHeaders,
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify(slice),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => res.status.toString());
+      throw new Error('Resend batch ' + res.status + ': ' + text);
+    }
+
+    sent += slice.length;
+    batches++;
+  }
+
+  return { sent, dryRun: false, batches };
+}
+
+module.exports = { sendEmail, sendBatchEmails };

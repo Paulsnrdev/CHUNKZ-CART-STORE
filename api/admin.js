@@ -1,13 +1,17 @@
 'use strict';
 
+const crypto = require('crypto');
 const { db, storageSrcToUrl } = require('./_lib/firebase-admin');
-const { sendEmail } = require('./_lib/resend');
-const { buildDay0, buildDay3, buildDay6, buildDay8 } = require('./_lib/emails');
+const { sendEmail, sendBatchEmails } = require('./_lib/resend');
+const { buildDay0, buildDay3, buildDay6, buildDay8, buildNewsletter } = require('./_lib/emails');
 const { resolveRecommendation } = require('./_lib/recommend');
 const { createPromo }           = require('./_lib/promo');
 const { verifyAdmin }           = require('./_lib/admin-auth');
 
 const BUILDERS = { day0: buildDay0, day3: buildDay3, day6: buildDay6, day8: buildDay8 };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PAID_STATUSES = new Set(['confirmed', 'processing', 'dispatched', 'delivered']);
+const SITE_URL = process.env.SITE_URL || 'https://chunkzthebrand.com';
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -17,7 +21,8 @@ module.exports = async function handler(req, res) {
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
-  if (!(await verifyAdmin(req))) return res.status(401).json({ error: 'Unauthorized' });
+  const adminUser = await verifyAdmin(req);
+  if (!adminUser) return res.status(401).json({ error: 'Unauthorized' });
 
   const action = (req.query.action || '').toLowerCase();
 
@@ -311,5 +316,277 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  return res.status(400).json({ error: 'action must be followup, preview-email, metrics, or settings' });
+  // ── newsletter ─────────────────────────────────────────────────────────────
+  if (action === 'newsletter') {
+    const subCol = db.collection('newsletterSubscribers');
+    const bcastCol = db.collection('newsletterBroadcasts');
+
+    if (req.method === 'GET') {
+      try {
+        const [subSnap, bcastSnap] = await Promise.all([
+          subCol.get(),
+          bcastCol.orderBy('sentAt', 'desc').limit(10).get().catch(() => ({ docs: [] })),
+        ]);
+        const subscribers = subSnap.docs.map(d => {
+          const s = d.data() || {};
+          return {
+            email: s.email || d.id,
+            name: s.name || '',
+            status: s.status || 'subscribed',
+            source: s.source || 'unknown',
+            orderCount: s.orderCount || 0,
+            createdAt: s.createdAt || '',
+            unsubscribedAt: s.unsubscribedAt || '',
+          };
+        }).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+        const subscribedCount = subscribers.filter(s => s.status === 'subscribed').length;
+        const unsubscribedCount = subscribers.length - subscribedCount;
+        const broadcasts = (bcastSnap.docs || []).map(d => Object.assign({ id: d.id }, d.data()));
+
+        return res.status(200).json({
+          ok: true,
+          counts: { total: subscribers.length, subscribed: subscribedCount, unsubscribed: unsubscribedCount },
+          subscribers,
+          broadcasts,
+        });
+      } catch (err) {
+        console.error('[admin newsletter GET]', err);
+        return res.status(500).json({ error: err.message });
+      }
+    }
+
+    if (req.method === 'POST') {
+      const body = req.body || {};
+      const op = String(body.op || '').toLowerCase();
+
+      if (op === 'add') {
+        const email = String(body.email || '').trim().toLowerCase();
+        const name = String(body.name || '').trim().slice(0, 80);
+        if (!email || email.length > 254 || email.includes('/') || !EMAIL_RE.test(email)) {
+          return res.status(400).json({ error: 'Enter a valid email address.' });
+        }
+        try {
+          const ref = subCol.doc(email);
+          const snap = await ref.get();
+          const now = new Date().toISOString();
+          if (snap.exists) {
+            const d = snap.data() || {};
+            await ref.set({
+              email,
+              name: name || d.name || '',
+              status: 'subscribed',
+              unsubToken: d.unsubToken || crypto.randomBytes(32).toString('hex'),
+              updatedAt: now,
+            }, { merge: true });
+            return res.status(200).json({ ok: true, updated: true });
+          }
+          await ref.set({
+            email,
+            name,
+            status: 'subscribed',
+            source: 'admin',
+            unsubToken: crypto.randomBytes(32).toString('hex'),
+            createdAt: now,
+            updatedAt: now,
+          });
+          return res.status(200).json({ ok: true, added: true });
+        } catch (err) {
+          return res.status(500).json({ error: err.message });
+        }
+      }
+
+      if (op === 'set-status') {
+        const email = String(body.email || '').trim().toLowerCase();
+        const status = body.status === 'subscribed' ? 'subscribed' : 'unsubscribed';
+        if (!email || email.includes('/')) return res.status(400).json({ error: 'Invalid email' });
+        try {
+          const now = new Date().toISOString();
+          await subCol.doc(email).update(Object.assign({
+            status,
+            updatedAt: now,
+          }, status === 'unsubscribed' ? { unsubscribedAt: now } : { resubscribedAt: now }));
+          return res.status(200).json({ ok: true });
+        } catch (err) {
+          return res.status(500).json({ error: err.message });
+        }
+      }
+
+      if (op === 'import-orders') {
+        const paidOnly = body.paidOnly !== false;
+        try {
+          const [ordersSnap, fuSnap, existingSnap] = await Promise.all([
+            db.collection('orders').get(),
+            db.collection('followUps').get(),
+            subCol.get(),
+          ]);
+
+          const optedOut = new Set();
+          fuSnap.forEach(d => {
+            const f = d.data() || {};
+            if (f.optedOut && f.email) optedOut.add(String(f.email).trim().toLowerCase());
+          });
+
+          const existing = new Set();
+          existingSnap.forEach(d => existing.add(d.id));
+
+          const candidates = new Map();
+          let skippedUnpaid = 0;
+          ordersSnap.forEach(d => {
+            const o = d.data() || {};
+            const email = String(o.customerEmail || o.email || '').trim().toLowerCase();
+            if (!email || email.length > 254 || email.includes('/') || !EMAIL_RE.test(email)) return;
+            const st = String(o.orderStatus || '').toLowerCase();
+            const isPaid = PAID_STATUSES.has(st);
+            const prev = candidates.get(email) || { name: '', paid: 0, total: 0 };
+            prev.total++;
+            if (isPaid) prev.paid++;
+            if (!prev.name && o.customerName) prev.name = String(o.customerName).trim().slice(0, 80);
+            candidates.set(email, prev);
+          });
+
+          let added = 0;
+          let skippedExisting = 0;
+          let skippedOptedOut = 0;
+          const now = new Date().toISOString();
+          let batch = db.batch();
+          let ops = 0;
+
+          for (const [email, info] of candidates) {
+            if (paidOnly && info.paid === 0) { skippedUnpaid++; continue; }
+            if (optedOut.has(email)) { skippedOptedOut++; continue; }
+            if (existing.has(email)) { skippedExisting++; continue; }
+            batch.set(subCol.doc(email), {
+              email,
+              name: info.name,
+              status: 'subscribed',
+              source: 'order_import',
+              orderCount: info.paid || info.total,
+              unsubToken: crypto.randomBytes(32).toString('hex'),
+              createdAt: now,
+              updatedAt: now,
+            });
+            added++;
+            ops++;
+            if (ops >= 450) {
+              await batch.commit();
+              batch = db.batch();
+              ops = 0;
+            }
+          }
+          if (ops > 0) await batch.commit();
+
+          return res.status(200).json({
+            ok: true,
+            added,
+            skippedExisting,
+            skippedOptedOut,
+            skippedUnpaid,
+            totalUniqueInOrders: candidates.size,
+          });
+        } catch (err) {
+          console.error('[admin newsletter import-orders]', err);
+          return res.status(500).json({ error: err.message });
+        }
+      }
+
+      if (op === 'test' || op === 'send') {
+        const subject = String(body.subject || '').trim().slice(0, 150);
+        const eyebrow = String(body.eyebrow || '').trim().slice(0, 60);
+        const headline = String(body.headline || '').trim().slice(0, 140);
+        const messageBody = String(body.body || '').trim().slice(0, 8000);
+        const ctaLabel = String(body.ctaLabel || '').trim().slice(0, 40);
+        const ctaUrl = String(body.ctaUrl || '').trim().slice(0, 300);
+
+        if (!subject) return res.status(400).json({ error: 'Subject is required.' });
+        if (!messageBody) return res.status(400).json({ error: 'Message body is required.' });
+
+        if (op === 'test') {
+          try {
+            const testEmail = String(body.testEmail || (adminUser && adminUser.email) || '').trim().toLowerCase();
+            if (!EMAIL_RE.test(testEmail)) return res.status(400).json({ error: 'Invalid test email.' });
+            const email = buildNewsletter({
+              subject: '[TEST] ' + subject,
+              eyebrow,
+              headline,
+              body: messageBody,
+              ctaLabel,
+              ctaUrl,
+              unsubUrl: SITE_URL + '/#newsletter-preview',
+            });
+            await sendEmail({ to: testEmail, subject: email.subject, html: email.html });
+            return res.status(200).json({ ok: true, sentTo: testEmail });
+          } catch (err) {
+            console.error('[admin newsletter test]', err);
+            return res.status(500).json({ error: err.message });
+          }
+        }
+
+        // op === 'send'
+        if (body.confirm !== true) return res.status(400).json({ error: 'Confirmation required before broadcasting.' });
+        try {
+          const snap = await subCol.where('status', '==', 'subscribed').get();
+          if (snap.empty) return res.status(400).json({ error: 'No active subscribers to send to.' });
+
+          const messages = [];
+          for (const doc of snap.docs) {
+            const s = doc.data() || {};
+            const to = String(s.email || doc.id).trim().toLowerCase();
+            if (!EMAIL_RE.test(to)) continue;
+            let token = s.unsubToken;
+            if (!token) {
+              token = crypto.randomBytes(32).toString('hex');
+              await doc.ref.update({ unsubToken: token });
+            }
+            const unsubUrl = SITE_URL + '/api/opt-out?action=newsletter-unsub&token=' + token;
+            const built = buildNewsletter({
+              subject,
+              eyebrow,
+              headline,
+              body: messageBody,
+              ctaLabel,
+              ctaUrl,
+              unsubUrl,
+            });
+            messages.push({
+              to,
+              subject: built.subject,
+              html: built.html,
+              headers: {
+                'List-Unsubscribe': '<' + unsubUrl + '>',
+                'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+              },
+            });
+          }
+
+          if (!messages.length) return res.status(400).json({ error: 'No valid subscribed email addresses found.' });
+
+          const broadcastId = 'nl-' + Date.now();
+          const result = await sendBatchEmails(messages, broadcastId);
+
+          await bcastCol.doc(broadcastId).set({
+            subject,
+            eyebrow,
+            headline,
+            ctaLabel,
+            ctaUrl,
+            recipientCount: result.sent,
+            dryRun: !!result.dryRun,
+            sentAt: new Date().toISOString(),
+          });
+
+          return res.status(200).json({ ok: true, sent: result.sent, dryRun: !!result.dryRun, broadcastId });
+        } catch (err) {
+          console.error('[admin newsletter send]', err);
+          return res.status(500).json({ error: err.message });
+        }
+      }
+
+      return res.status(400).json({ error: 'Unknown newsletter op' });
+    }
+
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  return res.status(400).json({ error: 'action must be followup, preview-email, metrics, settings, or newsletter' });
 };
