@@ -771,8 +771,8 @@ service cloud.firestore {
             <button type="button" class="nl-aud-btn" id="nlAudSpecBtn" onclick="setNlAudience('specific')">Specific Email(s)</button>
           </div>
           <div class="nl-specific-wrap" id="nlSpecificWrap" style="display:none">
-            <textarea id="nlRecipients" style="min-height:76px" placeholder="Enter one or more emails (separated by commas, spaces, or new lines)" oninput="updateNlSendLabel()"></textarea>
-            <div class="nl-rec-meta" id="nlRecMeta">Enter recipient email(s). Existing subscribers still get a working unsubscribe link; non-subscribers get a clean direct-email footer.</div>
+            <textarea id="nlRecipients" style="min-height:76px" placeholder="john@email.com, or include names: Paul <paul@email.com>" oninput="updateNlSendLabel()"></textarea>
+            <div class="nl-rec-meta" id="nlRecMeta">Separate by commas or new lines. Saved customer names fill in automatically; for new contacts use <code>Name &lt;email@domain.com&gt;</code>.</div>
           </div>
 
           <div class="settings-row">
@@ -2449,16 +2449,20 @@ var NL_STARTERS = {
 };
 
 function parseNlRecipients() {
-  var raw = (document.getElementById('nlRecipients').value || '').split(/[\s,;]+/);
+  var rawText = document.getElementById('nlRecipients').value || '';
+  var parts = rawText.indexOf('<') >= 0 ? rawText.split(/[\r\n,;]+/) : rawText.split(/[\s,;]+/);
   var re = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-  var valid = [], invalid = [], seen = {};
-  raw.forEach(function(item) {
-    var em = item.trim().toLowerCase();
-    if (!em) return;
+  var valid = [], invalid = [], entries = [], seen = {};
+  parts.forEach(function(item) {
+    var s = item.trim();
+    if (!s) return;
+    var name = '', em = s.toLowerCase();
+    var angle = s.match(/^([^<]+)<([^>]+)>$/);
+    if (angle) { name = angle[1].trim().replace(/^["']|["']$/g, '').slice(0, 80); em = angle[2].trim().toLowerCase(); }
     if (!re.test(em) || em.length > 254 || em.indexOf('/') >= 0) { invalid.push(em); return; }
-    if (!seen[em]) { seen[em] = true; valid.push(em); }
+    if (!seen[em]) { seen[em] = true; valid.push(em); entries.push({ email: em, name: name }); }
   });
-  return { valid: valid, invalid: invalid };
+  return { valid: valid, invalid: invalid, entries: entries };
 }
 
 function updateNlSendLabel() {
@@ -2754,7 +2758,7 @@ async function sendNewsletter(mode) {
         msg.textContent = 'Enter at least one valid recipient email.';
         return;
       }
-      payload.recipients = parsed.valid;
+      payload.recipients = parsed.entries;
       var previewList = parsed.valid.length <= 5 ? parsed.valid.join(', ') : parsed.valid.slice(0, 4).join(', ') + ' + ' + (parsed.valid.length - 4) + ' more';
       if (!confirm('Send "' + payload.subject + '" (' + (NL_TEMPLATE_LABELS[_nlTemplate] || _nlTemplate) + ') to:\n' + previewList + '?')) return;
     } else {

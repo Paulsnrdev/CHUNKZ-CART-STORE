@@ -516,27 +516,55 @@ module.exports = async function handler(req, res) {
 
         function firstName(fullName) {
           const raw = String(fullName || '').trim().split(/\s+/)[0] || '';
-          if (!raw) return 'friend';
+          if (!raw) return '';
           const clean = raw.slice(0, 40);
           return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
         }
 
-        function personalizeText(text, fullName) {
-          return String(text || '').replace(/\{\{\s*name\s*\}\}/gi, firstName(fullName));
+        function personalizeText(text, fullName, isGreeting) {
+          const fn = firstName(fullName);
+          if (fn) {
+            return String(text || '').replace(/\{\{\s*name\s*\}\}/gi, fn);
+          }
+          // No name available: clean up ", {{name}}" in subjects/headlines and use "there" after Hey/Hi
+          return String(text || '')
+            .replace(/\b(Hey|Hi|Hello)\s+\{\{\s*name\s*\}\}/gi, '$1 there')
+            .replace(/,\s*\{\{\s*name\s*\}\}/gi, '')
+            .replace(/\{\{\s*name\s*\}\}/gi, isGreeting ? 'there' : '')
+            .replace(/[ \t]{2,}/g, ' ')
+            .trim();
         }
 
         function personalizePayload(base, fullName) {
           return Object.assign({}, base, {
-            subject:  personalizeText(base.subject, fullName),
-            headline: personalizeText(base.headline, fullName),
-            body:     personalizeText(base.body, fullName),
+            subject:  personalizeText(base.subject, fullName, false),
+            headline: personalizeText(base.headline, fullName, false),
+            body:     personalizeText(base.body, fullName, true),
           });
         }
 
+        function parseRecipientEntry(entry) {
+          if (entry && typeof entry === 'object') {
+            return {
+              email: String(entry.email || '').trim().toLowerCase(),
+              name: String(entry.name || '').trim().slice(0, 80),
+            };
+          }
+          const s = String(entry || '').trim();
+          const angle = s.match(/^([^<]+)<([^>]+)>$/);
+          if (angle) {
+            return {
+              name: angle[1].trim().replace(/^["']|["']$/g, '').slice(0, 80),
+              email: angle[2].trim().toLowerCase(),
+            };
+          }
+          return { email: s.toLowerCase(), name: '' };
+        }
+
         if (op === 'preview') {
-          const sampleName = (adminUser && (adminUser.name || (adminUser.email || '').split('@')[0])) || 'David';
+          const sampleName = (adminUser && adminUser.name) || 'David';
           const email = buildNewsletter(Object.assign({}, personalizePayload(tplPayload, sampleName), {
-            subject: personalizeText(subject || 'Preview', sampleName),
+            subject: personalizeText(subject || 'Preview', sampleName, false),
             unsubUrl: SITE_URL + '/#newsletter-preview',
             showUnsub: audience !== 'specific',
           }));
@@ -550,9 +578,10 @@ module.exports = async function handler(req, res) {
           try {
             const testEmail = String(body.testEmail || (adminUser && adminUser.email) || '').trim().toLowerCase();
             if (!EMAIL_RE.test(testEmail)) return res.status(400).json({ error: 'Invalid test email.' });
-            const testName = (adminUser && (adminUser.name || (testEmail.split('@')[0]))) || 'friend';
+            const testSubSnap = await subCol.doc(testEmail).get();
+            const testName = (testSubSnap.exists && testSubSnap.data().name) || (adminUser && adminUser.name) || '';
             const email = buildNewsletter(Object.assign({}, personalizePayload(tplPayload, testName), {
-              subject: '[TEST] ' + personalizeText(subject, testName),
+              subject: '[TEST] ' + personalizeText(subject, testName, false),
               unsubUrl: SITE_URL + '/#newsletter-preview',
               showUnsub: audience !== 'specific',
             }));
@@ -573,17 +602,22 @@ module.exports = async function handler(req, res) {
           if (audience === 'specific') {
             const rawList = Array.isArray(body.recipients)
               ? body.recipients
-              : String(body.recipients || '').split(/[\s,;]+/);
+              : String(body.recipients || '').split(/[\r\n,;]+/);
             const seen = new Set();
             const invalid = [];
+            const recipientObjects = [];
             for (const item of rawList) {
-              const em = String(item || '').trim().toLowerCase();
-              if (!em) continue;
-              if (!EMAIL_RE.test(em) || em.length > 254 || em.includes('/')) {
-                invalid.push(em);
+              const parsed = parseRecipientEntry(item);
+              if (!parsed.email) continue;
+              if (!EMAIL_RE.test(parsed.email) || parsed.email.length > 254 || parsed.email.includes('/')) {
+                invalid.push(parsed.email);
                 continue;
               }
-              if (!seen.has(em)) { seen.add(em); validRecipients.push(em); }
+              if (!seen.has(parsed.email)) {
+                seen.add(parsed.email);
+                validRecipients.push(parsed.email);
+                recipientObjects.push(parsed);
+              }
             }
             if (invalid.length) {
               return res.status(400).json({ error: 'Invalid email address(es): ' + invalid.slice(0, 5).join(', ') });
@@ -602,9 +636,26 @@ module.exports = async function handler(req, res) {
               if (snap.exists) subMap.set(snap.id, snap.data() || {});
             });
 
-            for (const to of validRecipients) {
+            // Fallback: check orders collection for names of any recipient still missing a name
+            const needOrderName = recipientObjects.filter(r => !r.name && !(subMap.get(r.email) && subMap.get(r.email).name));
+            const orderNameMap = new Map();
+            if (needOrderName.length > 0 && needOrderName.length <= 20) {
+              const orderSnaps = await Promise.all(
+                needOrderName.map(r => db.collection('orders').where('customerEmail', '==', r.email).limit(1).get().catch(() => null))
+              );
+              orderSnaps.forEach((qs, idx) => {
+                if (qs && !qs.empty) {
+                  const n = String((qs.docs[0].data() || {}).customerName || '').trim();
+                  if (n) orderNameMap.set(needOrderName[idx].email, n);
+                }
+              });
+            }
+
+            for (const rec of recipientObjects) {
+              const to = rec.email;
               const sub = subMap.get(to);
-              const personal = personalizePayload(tplPayload, sub && sub.name);
+              const resolvedName = rec.name || (sub && sub.name) || orderNameMap.get(to) || '';
+              const personal = personalizePayload(tplPayload, resolvedName);
               if (sub && sub.unsubToken) {
                 const unsubUrl = SITE_URL + '/api/opt-out?action=newsletter-unsub&token=' + sub.unsubToken;
                 const built = buildNewsletter(Object.assign({}, personal, { unsubUrl, showUnsub: true }));
