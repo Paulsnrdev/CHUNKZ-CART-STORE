@@ -2390,15 +2390,15 @@ var NL_STARTERS = {
     subject: 'Quick heads up on our new drop, {{name}}',
     eyebrow: 'New Drop',
     headline: 'A few fresh pieces are live.',
-    body: 'Hey {{name}},\n\nWanted to give you a quick heads up before anyone else — we just put out a new batch of pieces with the same heavyweight feel you already know.\n\nQuantities are small, so grab your size if something catches your eye.\n\nHit reply and let me know your size or what piece you want to see next.',
+    body: 'Hey {{name}},\n\nWanted to give you a quick heads up before anyone else. We just put out a new batch of pieces with the same heavyweight feel you already know.\n\nQuantities are small, so grab your size if something catches your eye.\n\nHit reply and let me know your size or what piece you want to see next.',
     ctaLabel: 'Take a look',
     ctaUrl: 'https://chunkzthebrand.com',
   },
   promo: {
     subject: 'Set something aside for you, {{name}}',
     eyebrow: 'For You',
-    headline: 'A little thank-you off your next order.',
-    body: 'Hey {{name}},\n\nBecause you’ve rocked with Chunkz, I set aside a code you can use on anything in the store for the next few days.\n\nReply if you have any questions about sizing or delivery — happy to help you pick.',
+    headline: 'A little thank you off your next order.',
+    body: 'Hey {{name}},\n\nBecause you’ve rocked with Chunkz, I set aside a code you can use on anything in the store for the next few days.\n\nReply if you have any questions about sizing or delivery, happy to help you pick.',
     ctaLabel: 'Browse the store',
     ctaUrl: 'https://chunkzthebrand.com',
     promoCode: 'CHUNKZ10',
@@ -2416,7 +2416,7 @@ var NL_STARTERS = {
     subject: 'Happy new month, {{name}}',
     eyebrow: 'New Month',
     headline: 'Fresh month, good energy.',
-    body: 'Hey {{name}},\n\nWishing you wins, peace, and good energy this month.\n\nWe are working quietly on a few new pieces behind the scenes — reply and let me know what you want us to restock or drop next.',
+    body: 'Hey {{name}},\n\nWishing you wins, peace, and good energy this month.\n\nWe are working quietly on a few new pieces behind the scenes. Reply and let me know what you want us to restock or drop next.',
     ctaLabel: 'Check the store',
     ctaUrl: 'https://chunkzthebrand.com',
   },
@@ -2434,7 +2434,7 @@ var NL_STARTERS = {
     subject: 'Something we have been working on, {{name}}',
     eyebrow: 'Collaboration',
     headline: 'Two visions, one small run.',
-    body: 'Hey {{name}},\n\nWe teamed up on a piece we have been wanting to make for a while, and we wanted you to see it first.\n\nLet me know what you think — just hit reply.',
+    body: 'Hey {{name}},\n\nWe teamed up on a piece we have been wanting to make for a while, and we wanted you to see it first.\n\nLet me know what you think, just hit reply.',
     ctaLabel: 'See the collab',
     ctaUrl: 'https://chunkzthebrand.com',
     partnerName: '',
@@ -2443,7 +2443,7 @@ var NL_STARTERS = {
     subject: 'We are looking for a few good people',
     eyebrow: 'Join the Team',
     headline: 'Build Chunkz with us.',
-    body: 'Hey {{name}},\n\nChunkz is growing and we are looking for sharp, reliable, creative people to join us.\n\nIf one of the roles below sounds like you — or you know someone great — reply directly to this email or apply below.',
+    body: 'Hey {{name}},\n\nChunkz is growing and we are looking for sharp, reliable, creative people to join us.\n\nIf one of the roles below sounds like you, or you know someone great, reply directly to this email or apply below.',
     ctaLabel: 'Apply here',
     ctaUrl: 'https://chunkzthebrand.com/contact',
     roles: 'Content Creator / Photographer\nSocial Media Manager',
@@ -2665,7 +2665,7 @@ async function loadNewsletter() {
     document.getElementById('nlCountSub').textContent   = c.subscribed;
     document.getElementById('nlCountUnsub').textContent = c.unsubscribed;
     document.getElementById('nlCountTotal').textContent = c.total;
-    document.getElementById('nlCountBcast').textContent = _nlBroadcasts.length;
+    document.getElementById('nlCountBcast').textContent = c.broadcasts != null ? c.broadcasts : _nlBroadcasts.length;
     updateNlSendLabel();
     renderNewsletterBroadcasts();
     renderNewsletterTable();

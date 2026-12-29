@@ -323,9 +323,10 @@ module.exports = async function handler(req, res) {
 
     if (req.method === 'GET') {
       try {
-        const [subSnap, bcastSnap] = await Promise.all([
+        const [subSnap, bcastSnap, bcastCountSnap] = await Promise.all([
           subCol.get(),
           bcastCol.orderBy('sentAt', 'desc').limit(10).get().catch(() => ({ docs: [] })),
+          bcastCol.count().get().catch(() => null),
         ]);
         const subscribers = subSnap.docs.map(d => {
           const s = d.data() || {};
@@ -343,10 +344,17 @@ module.exports = async function handler(req, res) {
         const subscribedCount = subscribers.filter(s => s.status === 'subscribed').length;
         const unsubscribedCount = subscribers.length - subscribedCount;
         const broadcasts = (bcastSnap.docs || []).map(d => Object.assign({ id: d.id }, d.data()));
+        let totalBroadcasts = broadcasts.length;
+        if (bcastCountSnap && bcastCountSnap.data && typeof bcastCountSnap.data().count === 'number') {
+          totalBroadcasts = bcastCountSnap.data().count;
+        } else {
+          const allBcast = await bcastCol.get().catch(() => null);
+          if (allBcast) totalBroadcasts = allBcast.size;
+        }
 
         return res.status(200).json({
           ok: true,
-          counts: { total: subscribers.length, subscribed: subscribedCount, unsubscribed: unsubscribedCount },
+          counts: { total: subscribers.length, subscribed: subscribedCount, unsubscribed: unsubscribedCount, broadcasts: totalBroadcasts },
           subscribers,
           broadcasts,
         });

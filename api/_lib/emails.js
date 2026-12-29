@@ -70,7 +70,7 @@ function ctaButton(label, url, bgColor) {
 
 function emailWrapper({ preheader, token, unsubUrl: customUnsubUrl, unsubLabel, bodyRows }) {
   const unsubUrl = customUnsubUrl || (SITE_URL + '/api/opt-out?token=' + token);
-  const footerLinkText = unsubLabel || 'Unsubscribe from follow-up emails';
+  const footerLinkText = unsubLabel || 'Unsubscribe from follow up emails';
   return `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
@@ -154,18 +154,18 @@ function buildDay0({ token, customerName, orderRef, items, totalNGN, colourPrefe
   const itemRows = (Array.isArray(items) && items.length > 0)
     ? items.map(it => {
         const n = escHtml(it.name || it.collection || 'Item');
-        const s = it.size ? ` &mdash; ${escHtml(it.size)}` : '';
+        const s = it.size ? ` (${escHtml(it.size)})` : '';
         const q = (it.qty && it.qty > 1) ? ` &times;${it.qty}` : '';
         return `<tr><td style="font-family:'Segoe UI',Arial,sans-serif;font-size:14px;color:#cccccc;padding:3px 0;line-height:1.5;">${n}${s}${q}</td></tr>`;
       }).join('')
-    : `<tr><td style="font-family:'Segoe UI',Arial,sans-serif;font-size:14px;color:#cccccc;padding:3px 0;">${productName}${badge ? ' &mdash; ' + badge : ''}</td></tr>`;
+    : `<tr><td style="font-family:'Segoe UI',Arial,sans-serif;font-size:14px;color:#cccccc;padding:3px 0;">${productName}${badge ? ' (' + badge + ')' : ''}</td></tr>`;
 
   const bodyRows = `
 <tr>
   <td class="cp" style="padding:36px 32px 0;">
     <p style="margin:0 0 6px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:#a10606;">IT&rsquo;S HERE.</p>
     <p style="margin:0 0 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:24px;font-weight:800;color:#ffffff;line-height:1.25;">${name}, your <span style="color:#a10606;">${productName}</span>${badge ? ' <span style="font-size:16px;color:#888888;font-weight:400;">(' + badge + ')</span>' : ''} has been delivered.</p>
-    <p style="margin:0 0 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">Thank you for rocking with Chunkz &mdash; for real.</p>
+    <p style="margin:0 0 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">Thank you for rocking with Chunkz, for real.</p>
   </td>
 </tr>
 
@@ -232,7 +232,7 @@ function buildDay3({ token, customerName, items, colourPreference }) {
   <td class="cp" style="padding:36px 32px 0;">
     <p style="margin:0 0 6px;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:#a10606;">3 DAYS IN.</p>
     <p style="margin:0 0 16px;font-family:'Segoe UI',Arial,sans-serif;font-size:24px;font-weight:800;color:#ffffff;line-height:1.25;">${name}, how&rsquo;s <span style="color:#a10606;">${productName}</span> working out?</p>
-    <p style="margin:0 0 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">Fit right? Feeling good? Tap below and let us know &mdash; takes 10 seconds. If something&rsquo;s off, we want to hear it first.</p>
+    <p style="margin:0 0 28px;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;color:#888888;line-height:1.6;">Fit right? Feeling good? Tap below and let us know. Takes 10 seconds. If something&rsquo;s off, we want to hear it first.</p>
   </td>
 </tr>
 
@@ -273,7 +273,7 @@ function buildDay3({ token, customerName, items, colourPreference }) {
   const rawItem = multi ? 'your order' : (item.name || item.collection || 'your order');
   return {
     subject: `How's ${rawItem} treating you? 👀`,
-    html: emailWrapper({ preheader: 'Be honest — we can take it.', token, bodyRows }),
+    html: emailWrapper({ preheader: 'Be honest, we can take it.', token, bodyRows }),
   };
 }
 
@@ -348,7 +348,7 @@ function buildDay8({ token, customerName, items, upsell, promo }) {
   const promoSection = promoCode ? `
 <tr>
   <td class="cp" style="padding:20px 32px 0;">
-    <p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:14px;color:#888888;line-height:1.7;">We set aside a personal code for you &mdash; <strong style="color:#ffffff;font-family:'Courier New',Courier,monospace;letter-spacing:2px;">${promoCode}</strong> &mdash; good for anything in the store. Expires ${expiryLine}, one use.</p>
+    <p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:14px;color:#888888;line-height:1.7;">We set aside a personal code for you: <strong style="color:#ffffff;font-family:'Courier New',Courier,monospace;letter-spacing:2px;">${promoCode}</strong>. Good for anything in the store. Expires ${expiryLine}, one use.</p>
   </td>
 </tr>` : '';
 
@@ -461,7 +461,7 @@ function orderItemRows(items, fallbackName) {
   if (Array.isArray(items) && items.length > 0) {
     return items.map(it => {
       const n = escHtml(it.name || it.collection || 'Item');
-      const s = it.size ? ` &mdash; ${escHtml(it.size)}` : '';
+      const s = it.size ? ` (${escHtml(it.size)})` : '';
       const q = (it.qty && it.qty > 1) ? ` &times;${it.qty}` : '';
       return `<tr><td style="font-family:'Segoe UI',Arial,sans-serif;font-size:14px;color:#cccccc;padding:3px 0;line-height:1.5;">${n}${s}${q}</td></tr>`;
     }).join('');
@@ -500,7 +500,7 @@ const AWAITING_STAGE = {
   h1: {
     label:    'YOU LEFT SOMETHING.',
     headline: (name) => `${name}, you left an order behind.`,
-    body:     'You started a Chunkz order but didn&rsquo;t complete payment. Your items are still here &mdash; grab them before they&rsquo;re gone.',
+    body:     'You started a Chunkz order but didn&rsquo;t complete payment. Your items are still here. Grab them before they&rsquo;re gone.',
     subject:  (first, ref) => `${first}, your order ${ref} needs payment`,
     preheader: 'Your items are still waiting for you.',
   },
@@ -509,14 +509,14 @@ const AWAITING_STAGE = {
     headline: (name) => `${name}, your order is waiting for payment.`,
     body:     'We received your order but haven&rsquo;t been able to confirm payment yet. Head back to complete your checkout.',
     subject:  (first, ref) => `${first}, order ${ref} is waiting for payment`,
-    preheader: 'Complete your Chunkz order — we&rsquo;re holding your items.',
+    preheader: 'Complete your Chunkz order, we&rsquo;re holding your items.',
   },
   h24: {
     label:    'LAST CHANCE.',
     headline: (name) => `${name}, this is your final reminder.`,
     body:     'We&rsquo;ve been holding your order for 24 hours. Please complete your payment today, we dont want to lose your items.',
-    subject:  (first, ref) => `${first}, final reminder — order ${ref} payment pending`,
-    preheader: 'Reminder — Please complete your order today.',
+    subject:  (first, ref) => `${first}, final reminder: order ${ref} payment pending`,
+    preheader: 'Reminder: please complete your order today.',
   },
 };
 
@@ -580,7 +580,7 @@ ${orderSummaryBlock({ items, orderRef, totalNGN })}
 
   return {
     subject: `Order confirmed! We've got you 🙌`,
-    html: transactionalWrapper({ preheader: `Your Chunkz order is confirmed — we're on it.`, bodyRows }),
+    html: transactionalWrapper({ preheader: `Your Chunkz order is confirmed, we're on it.`, bodyRows }),
   };
 }
 
@@ -601,7 +601,7 @@ ${orderSummaryBlock({ items, orderRef, totalNGN })}
 
 <tr>
   <td class="cp" style="padding:24px 32px 0;">
-    <p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:14px;color:#666666;line-height:1.6;text-align:center;">Keep an eye on your inbox &mdash; dispatch update coming soon.</p>
+    <p style="margin:0;font-family:'Segoe UI',Arial,sans-serif;font-size:14px;color:#666666;line-height:1.6;text-align:center;">Keep an eye on your inbox. Dispatch update coming soon.</p>
   </td>
 </tr>`;
 
@@ -699,7 +699,7 @@ const NEWSLETTER_TEMPLATES = {
     ctaText: '#ffffff',
     headerBadge: 'CHUNKZ',
     defaultEyebrow: 'LIMITED OFFER.',
-    signoff: 'Codes don&rsquo;t stick around forever &mdash; grab your size before it&rsquo;s gone.',
+    signoff: 'Codes don&rsquo;t stick around forever. Grab your size before it&rsquo;s gone.',
   },
   new_year: {
     label: 'New Year',

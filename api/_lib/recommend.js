@@ -59,17 +59,21 @@ Customer bought: "${purchasedName}"${purchasedCategory ? ' (' + purchasedCategor
 Eligible products (pick ONE):
 ${catalog}
 
-Choose the single best complementary product. Write a pitch in Chunkz's voice — confident, urban, street energy. Under 20 words.
+Choose the single best complementary product. Write a pitch in Chunkz's voice: confident, urban, street energy. Under 20 words. Do not use em dashes, en dashes, or hyphens.
 
 Respond with ONLY valid JSON, no extra text:
-{"productId":"<exact ID from above>","pitch":"<one-line pitch>"}`,
+{"productId":"<exact ID from above>","pitch":"<one line pitch>"}`,
     }],
   });
 
   const text  = (msg.content[0]?.text || '').trim();
   const match = text.match(/\{[\s\S]*?\}/);
   if (!match) throw new Error('No JSON in Claude response: ' + text.slice(0, 80));
-  return JSON.parse(match[0]);
+  const parsed = JSON.parse(match[0]);
+  if (parsed && parsed.pitch) {
+    parsed.pitch = String(parsed.pitch).replace(/\s*[—–]+\s*/g, ', ').replace(/\s+-\s+/g, ', ').trim();
+  }
+  return parsed;
 }
 
 // Ask Claude to write pitch copy only — selection already decided.
@@ -82,12 +86,13 @@ async function askClaudePitch(purchasedName, productName) {
       max_tokens: 80,
       messages: [{
         role:    'user',
-        content: `Write a one-line pitch for Chunkz (Nigerian urban streetwear brand, confident voice, under 20 words).
+        content: `Write a short pitch for Chunkz (Nigerian urban streetwear brand, confident voice, under 20 words, no em dashes, en dashes, or hyphens).
 Customer bought "${purchasedName}". We're recommending "${productName}".
 Reply with ONLY the pitch text, nothing else.`,
       }],
     });
-    return (msg.content[0]?.text || '').trim() || null;
+    const out = (msg.content[0]?.text || '').trim();
+    return out ? out.replace(/\s*[—–]+\s*/g, ', ').replace(/\s+-\s+/g, ', ').trim() : null;
   } catch (e) {
     console.warn('[recommend] pitch gen failed:', e.message);
     return null;
