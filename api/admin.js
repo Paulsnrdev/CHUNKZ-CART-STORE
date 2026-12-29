@@ -7,6 +7,7 @@ const { buildDay0, buildDay3, buildDay6, buildDay8, buildNewsletter } = require(
 const { resolveRecommendation } = require('./_lib/recommend');
 const { createPromo }           = require('./_lib/promo');
 const { verifyAdmin }           = require('./_lib/admin-auth');
+const { normalizeCurrencyRates, parseCurrencyRatesInput, FOREIGN_CURRENCIES } = require('./_lib/pricing');
 
 const BUILDERS = { day0: buildDay0, day3: buildDay3, day6: buildDay6, day8: buildDay8 };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -284,16 +285,23 @@ module.exports = async function handler(req, res) {
 
   // ── settings ───────────────────────────────────────────────────────────────
   if (action === 'settings') {
-    const docRef = db.collection('settings').doc('promoConfig');
+    const promoDocRef = db.collection('settings').doc('promoConfig');
+    const siteDocRef  = db.collection('settings').doc('siteConfig');
 
     if (req.method === 'GET') {
       try {
-        const snap = await docRef.get();
-        const data = snap.exists ? snap.data() : {};
+        const [promoSnap, siteSnap] = await Promise.all([promoDocRef.get(), siteDocRef.get()]);
+        const promoData = promoSnap.exists ? promoSnap.data() : {};
+        const siteData  = siteSnap.exists  ? siteSnap.data()  : {};
+        const normRates = normalizeCurrencyRates(siteData.currencyRates);
+        const currencyRates = {};
+        FOREIGN_CURRENCIES.forEach(c => { currencyRates[c] = normRates[c]; });
         return res.status(200).json({
-          ok:               true,
-          promoDiscountPct: data.promoDiscountPct != null ? data.promoDiscountPct : 10,
-          promoExpiryHrs:   data.promoExpiryHrs   != null ? data.promoExpiryHrs   : 72,
+          ok:                     true,
+          promoDiscountPct:       promoData.promoDiscountPct != null ? promoData.promoDiscountPct : 10,
+          promoExpiryHrs:         promoData.promoExpiryHrs   != null ? promoData.promoExpiryHrs   : 72,
+          currencyRates,
+          currencyRatesUpdatedAt: siteData.currencyRatesUpdatedAt || null,
         });
       } catch (err) {
         return res.status(500).json({ error: err.message });
@@ -301,13 +309,42 @@ module.exports = async function handler(req, res) {
     }
 
     if (req.method === 'POST') {
-      const pct = parseInt((req.body || {}).promoDiscountPct, 10);
-      const hrs = parseInt((req.body || {}).promoExpiryHrs,   10);
-      if (isNaN(pct) || pct < 1 || pct > 99)  return res.status(400).json({ error: 'promoDiscountPct must be 1–99' });
-      if (isNaN(hrs) || hrs < 1 || hrs > 720) return res.status(400).json({ error: 'promoExpiryHrs must be 1–720' });
+      const body = req.body || {};
+      const hasPromo = body.promoDiscountPct !== undefined || body.promoExpiryHrs !== undefined;
+      const hasRates = body.currencyRates !== undefined;
+      if (!hasPromo && !hasRates) {
+        return res.status(400).json({ error: 'Nothing to save.' });
+      }
+
+      const result = { ok: true };
+      const writes = [];
+
+      if (hasPromo) {
+        const pct = parseInt(body.promoDiscountPct, 10);
+        const hrs = parseInt(body.promoExpiryHrs,   10);
+        if (isNaN(pct) || pct < 1 || pct > 99)  return res.status(400).json({ error: 'promoDiscountPct must be 1–99' });
+        if (isNaN(hrs) || hrs < 1 || hrs > 720) return res.status(400).json({ error: 'promoExpiryHrs must be 1–720' });
+        writes.push(promoDocRef.set({ promoDiscountPct: pct, promoExpiryHrs: hrs }, { merge: true }));
+        result.promoDiscountPct = pct;
+        result.promoExpiryHrs   = hrs;
+      }
+
+      if (hasRates) {
+        const parsed = parseCurrencyRatesInput(body.currencyRates);
+        if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+        const now = new Date().toISOString();
+        writes.push(siteDocRef.set({
+          currencyRates:          parsed.rates,
+          currencyRatesUpdatedAt: now,
+          currencyRatesUpdatedBy: (adminUser && adminUser.email) || '',
+        }, { merge: true }));
+        result.currencyRates = parsed.rates;
+        result.currencyRatesUpdatedAt = now;
+      }
+
       try {
-        await docRef.set({ promoDiscountPct: pct, promoExpiryHrs: hrs }, { merge: true });
-        return res.status(200).json({ ok: true, promoDiscountPct: pct, promoExpiryHrs: hrs });
+        await Promise.all(writes);
+        return res.status(200).json(result);
       } catch (err) {
         return res.status(500).json({ error: err.message });
       }

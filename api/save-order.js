@@ -8,6 +8,7 @@ const { sendOrderWhatsApp, STATUSES } = require('./_lib/whatsapp');
 const priceOrder = (...a) => require('./_lib/pricing').priceOrder(...a);
 const belowPaystackMin = (...a) => require('./_lib/pricing').belowPaystackMin(...a);
 const chargeFor        = (...a) => require('./_lib/pricing').chargeFor(...a);
+const loadCurrencyRates = (...a) => require('./_lib/pricing').loadCurrencyRates(...a);
 const orders     = () => require('./_lib/firebase-admin').db.collection('orders');
 const { ORDER_REF, orderDoc, alertOrder, quoteSig, settle } = require('./_lib/paystack-orders');
 
@@ -208,7 +209,9 @@ async function place(req, res) {
   const existing = await docRef.get();
   if (existing.exists) {   // a retry of the same checkout
     const e = existing.data();
-    const c = chargeFor(e.total, e.currency);
+    const c = (e.payment && e.payment.chargeTotal && e.payment.chargeCurrency)
+      ? { total: e.payment.chargeTotal, currency: e.payment.chargeCurrency }
+      : chargeFor(e.total, e.currency, await loadCurrencyRates());
     return res.status(200).json({ ok: true, total: e.total, currency: e.currency, free: e.paymentMethod === 'free', method: e.paymentMethod,
                                   chargeTotal: c.total, chargeCurrency: c.currency });
   }
@@ -216,7 +219,7 @@ async function place(req, res) {
   if (!priced.ok) return priceError(res, priced);
 
   const isFree = Math.round(priced.total * 100) <= 0;
-  const charge = chargeFor(priced.total, priced.currency);   // what the customer actually pays
+  const charge = chargeFor(priced.total, priced.currency, priced.rates);   // what the customer actually pays
   const tooSmall = wantsPaystack && belowPaystackMin(charge.total, charge.currency);
   // Moniepoint takes naira only, so there is no way to pay a tiny total in another currency.
   if (tooSmall && priced.currency !== 'NGN') return res.status(400).json({ ok: false, error: 'below_minimum', total: priced.total, currency: priced.currency });

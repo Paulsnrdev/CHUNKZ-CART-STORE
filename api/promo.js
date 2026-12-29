@@ -2,8 +2,7 @@
 
 const { db }             = require('./_lib/firebase-admin');
 const { checkRateLimit, isUsedUp, redeemCode } = require('./_lib/promo');
-
-const RATES = { NGN: 1, USD: 1375, GBP: 1820, CAD: 975 };
+const { loadCurrencyRates } = require('./_lib/pricing');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -60,8 +59,9 @@ module.exports = async function handler(req, res) {
 
       let applicableNGN = 0;
       if (Array.isArray(cartItems) && cartItems.length > 0) {
+        const rates = await loadCurrencyRates();
         applicableNGN = cartItems.reduce(function(sum, i) {
-          const rate = RATES[String(i.currency || 'NGN').toUpperCase()] || 1;
+          const rate = rates[String(i.currency || 'NGN').toUpperCase()] || 1;
           return sum + (Number(i.price) * Number(i.qty || 1) * rate);
         }, 0);
       }

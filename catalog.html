@@ -529,6 +529,33 @@
     <div class="discount-live" id="promoConfigMsg" style="display:none"></div>
   </div>
 
+  <!-- ─── Currency Exchange Rates Card ─── -->
+  <div class="discount-card" id="currencyRatesCard" style="margin-top:0">
+    <div class="discount-header">
+      <div>
+        <div class="discount-title">Currency Exchange Rates</div>
+        <div class="discount-subtitle">Naira (&#8358;) value for 1 unit of each currency across checkout &amp; store</div>
+      </div>
+    </div>
+    <div class="discount-fields" style="flex-wrap:wrap">
+      <div class="disc-field" style="min-width:95px">
+        <label class="disc-label">1 USD &rarr; &#8358;</label>
+        <input class="disc-input" id="catRateUSD" type="number" min="1" max="1000000" step="any" value="1375">
+      </div>
+      <div class="disc-field" style="min-width:95px">
+        <label class="disc-label">1 GBP &rarr; &#8358;</label>
+        <input class="disc-input" id="catRateGBP" type="number" min="1" max="1000000" step="any" value="1820">
+      </div>
+      <div class="disc-field" style="min-width:95px">
+        <label class="disc-label">1 CAD &rarr; &#8358;</label>
+        <input class="disc-input" id="catRateCAD" type="number" min="1" max="1000000" step="any" value="970">
+      </div>
+    </div>
+    <div class="field-hint" id="catRatesUpdatedAt" style="margin-top:8px"></div>
+    <button class="btn-save-discount" onclick="saveCurrencyRates()">Save Exchange Rates</button>
+    <div class="discount-live" id="catRatesMsg" style="display:none"></div>
+  </div>
+
   <div class="action-row">
     <button class="btn-accent" onclick="openCategoryEditor()">+ Add Category</button>
     <button class="btn-outline" onclick="openGapView()">Pairing Gaps</button>
@@ -858,6 +885,17 @@ async function loadDiscountSettings() {
           const local = new Date(dt - tzoffset).toISOString().slice(0,16);
           document.getElementById('discountExpiry').value = local;
         } catch(_) {}
+      }
+      if (d.currencyRates) {
+        if (d.currencyRates.USD) document.getElementById('catRateUSD').value = d.currencyRates.USD;
+        if (d.currencyRates.GBP) document.getElementById('catRateGBP').value = d.currencyRates.GBP;
+        if (d.currencyRates.CAD) document.getElementById('catRateCAD').value = d.currencyRates.CAD;
+      }
+      const ratesMeta = document.getElementById('catRatesUpdatedAt');
+      if (ratesMeta) {
+        ratesMeta.textContent = d.currencyRatesUpdatedAt
+          ? 'Last updated: ' + new Date(d.currencyRatesUpdatedAt).toLocaleString()
+          : 'Using default rates (not saved yet).';
       }
       updateDiscountCard(!!d.discountActive);
     }
@@ -1585,6 +1623,44 @@ async function savePromoConfig() {
     );
     const msgEl = document.getElementById('promoConfigMsg');
     msgEl.textContent  = '✓ Saved — new promo codes will use these settings.';
+    msgEl.style.display = 'block';
+    setTimeout(() => { msgEl.style.display = 'none'; }, 3500);
+  } catch(e) {
+    showToast('Save failed: ' + e.message, true);
+  }
+}
+
+/* ═══════════════════════════════════════
+   CURRENCY EXCHANGE RATES
+═══════════════════════════════════════ */
+async function saveCurrencyRates() {
+  const usd = Number(document.getElementById('catRateUSD').value);
+  const gbp = Number(document.getElementById('catRateGBP').value);
+  const cad = Number(document.getElementById('catRateCAD').value);
+  if (![usd, gbp, cad].every(n => Number.isFinite(n) && n >= 1 && n <= 1000000)) {
+    showToast('Enter valid rates between 1 and 1,000,000', true);
+    return;
+  }
+  const rates = {
+    USD: Math.round(usd * 100) / 100,
+    GBP: Math.round(gbp * 100) / 100,
+    CAD: Math.round(cad * 100) / 100,
+  };
+  const now = new Date().toISOString();
+  try {
+    const user = auth.currentUser;
+    await db.collection('settings').doc('siteConfig').set({
+      currencyRates: rates,
+      currencyRatesUpdatedAt: now,
+      currencyRatesUpdatedBy: (user && user.email) || '',
+    }, { merge: true });
+    document.getElementById('catRateUSD').value = rates.USD;
+    document.getElementById('catRateGBP').value = rates.GBP;
+    document.getElementById('catRateCAD').value = rates.CAD;
+    const meta = document.getElementById('catRatesUpdatedAt');
+    if (meta) meta.textContent = 'Last updated: ' + new Date(now).toLocaleString();
+    const msgEl = document.getElementById('catRatesMsg');
+    msgEl.textContent = '✓ Exchange rates saved — storefront & checkout updated.';
     msgEl.style.display = 'block';
     setTimeout(() => { msgEl.style.display = 'none'; }, 3500);
   } catch(e) {

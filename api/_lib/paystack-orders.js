@@ -70,8 +70,8 @@ function alertOrder(doc, note) {
 }
 
 // "GBP 45 (charged as NGN 81,900)"
-function amountLabel(total, currency) {
-  const c = require('./pricing').chargeFor(total, currency);
+function amountLabel(total, currency, rates) {
+  const c = require('./pricing').chargeFor(total, currency, rates);
   return currency + ' ' + total.toLocaleString('en-US') +
     (c.currency !== currency ? ' (charged as ' + c.currency + ' ' + c.total.toLocaleString('en-US') + ')' : '');
 }
@@ -185,8 +185,8 @@ async function settle(orderRef, browser) {
                                            Math.round(goodsPaid * 100) >= Math.round(total * 100) - 100;
   // Orders in some currencies are charged in naira (chargeFor); paying in the order's own also counts.
   const { chargeFor } = require('./pricing');
-  const covers = (total, currency, agreed) => {
-    const c = agreed || chargeFor(total, currency);
+  const covers = (total, currency, agreed, rates) => {
+    const c = agreed || chargeFor(total, currency, rates);
     return paidAtLeast(c.total, c.currency) || paidAtLeast(total, currency);
   };
 
@@ -202,6 +202,7 @@ async function settle(orderRef, browser) {
     priced = await priceOrder(cart, { lenient: true, at: at > 0 ? at : undefined });
   }
   const expected = useStored ? { total: before.total, currency: before.currency } : priced.ok ? priced : null;
+  const activeRates = priced && priced.ok ? priced.rates : null;
 
   let check, note = '';
   if (!paid) {
@@ -210,10 +211,10 @@ async function settle(orderRef, browser) {
   } else if (!expected) {
     check = 'unpriced';
     note = 'Paid ' + paidLabel + ' but the server could not price the cart (' + priced.error + '). Check the items by hand.';
-  } else if (!covers(expected.total, expected.currency, useStored ? agreed : null)) {
+  } else if (!covers(expected.total, expected.currency, useStored ? agreed : null, activeRates)) {
     check = 'underpaid';
     note = 'PAID ' + paidLabel + ' but the correct total is ' +
-           amountLabel(expected.total, expected.currency) + '. Do not dispatch.';
+           amountLabel(expected.total, expected.currency, activeRates) + '. Do not dispatch.';
   } else {
     check = 'ok';
   }
@@ -224,7 +225,7 @@ async function settle(orderRef, browser) {
     expectedTotal: expected ? expected.total : null, expectedCurrency: expected ? expected.currency : null,
     checkedAt: new Date().toISOString(), note,
   };
-  const charge = useStored && agreed ? agreed : useStored || !expected ? null : chargeFor(expected.total, expected.currency);
+  const charge = useStored && agreed ? agreed : useStored || !expected ? null : chargeFor(expected.total, expected.currency, activeRates);
   if (charge && charge.currency !== expected.currency) { payment.chargeTotal = charge.total; payment.chargeCurrency = charge.currency; }
   if (useStored) payment.quoteSig = before.payment.quoteSig;
   const status = check === 'ok' ? 'confirmed' : 'awaiting_payment';

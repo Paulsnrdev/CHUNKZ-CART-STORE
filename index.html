@@ -1279,7 +1279,7 @@ function sendWhatsAppNotification(o, status) {
 }
 
 async function saveOrderToFirestore(name, email, phone, address, colour, desc, orderCart, total, currency, deliveryZone, deliveryFeeNGN, orderRef, paymentMethod) {
-  const rates       = { NGN: 1, USD: 1375, GBP: 1820, CAD: 970 };
+  const rates       = getCurrencyRates();
   const method      = paymentMethod || 'paystack';
   // A browser can never mark an order paid (Firestore rules refuse it); the server's verify step does.
   const status      = 'awaiting_payment';
@@ -1965,11 +1965,12 @@ function imgPrices(cat, entry) {
   if (entry.ngn === null || entry.ngn === 0) return null;
   if (entry.ngn) {
     var n = entry.ngn;
+    var r = getCurrencyRates();
     return {
-      NG: { amount: n,                                currency: 'NGN', symbol: '₦'  },
-      US: { amount: entry.usd || Math.round(n/1375),  currency: 'USD', symbol: '$'  },
-      GB: { amount: entry.gbp || Math.round(n/1820), currency: 'GBP', symbol: '£'  },
-      CA: { amount: entry.cad || Math.round(n/970),  currency: 'CAD', symbol: 'CA$'}
+      NG: { amount: n,                                 currency: 'NGN', symbol: '₦'  },
+      US: { amount: entry.usd || Math.round(n / r.USD), currency: 'USD', symbol: '$'  },
+      GB: { amount: entry.gbp || Math.round(n / r.GBP), currency: 'GBP', symbol: '£'  },
+      CA: { amount: entry.cad || Math.round(n / r.CAD), currency: 'CAD', symbol: 'CA$'}
     };
   }
   return cat.prices;
@@ -2801,8 +2802,26 @@ function renderCheckoutItems() {
   refreshChargeNote();
 }
 
-/* Card payments in these currencies are taken in naira at these fixed rates. Same list as CHARGE_IN_NGN in api/_lib/pricing.js. */
+/* Card payments in these currencies are taken in naira at admin-configured rates (fallback defaults below).
+   Loaded from Firestore settings/siteConfig.currencyRates; mirrors api/_lib/pricing.js. */
 var CHARGE_IN_NGN = { USD: 1375, GBP: 1820, CAD: 970 };
+function getCurrencyRates() {
+  return { NGN: 1, USD: CHARGE_IN_NGN.USD, GBP: CHARGE_IN_NGN.GBP, CAD: CHARGE_IN_NGN.CAD };
+}
+function applyCurrencyRates(raw) {
+  if (!raw || typeof raw !== 'object') return false;
+  var changed = false;
+  ['USD', 'GBP', 'CAD'].forEach(function(code) {
+    var n = Number(raw[code]);
+    if (isFinite(n) && n >= 1 && n <= 1000000) {
+      var v = Math.round(n * 100) / 100;
+      if (CHARGE_IN_NGN[code] !== v) changed = true;
+      CHARGE_IN_NGN[code] = v;
+      PROMO_RATES[code]   = v;
+    }
+  });
+  return changed;
+}
 function chargeFor(total, currency) {
   var rate = CHARGE_IN_NGN[currency];
   return rate ? { total: Math.round(total * rate), currency: 'NGN' } : { total: total, currency: currency };
@@ -2872,7 +2891,7 @@ function getDeliveryFeeInCartCurrency() {
   var feeNGN = DELIVERY_ZONES[zone].fee;
   if (feeNGN === 0) return 0;
   var curr  = cartCurrencyCode();
-  var rates = { NGN: 1, USD: 1375, GBP: 1820, CAD: 975 };
+  var rates = getCurrencyRates();
   if (curr === 'NGN') return feeNGN;
   return Math.round(feeNGN / (rates[curr] || 1));
 }
@@ -2947,7 +2966,7 @@ function closeCheckout() {
 /* ═══════════════════════════════════════════════════
    PROMO CODE
 ═══════════════════════════════════════════════════ */
-const PROMO_RATES = { NGN: 1, USD: 1375, GBP: 1820, CAD: 975 };
+const PROMO_RATES = { NGN: 1, USD: 1375, GBP: 1820, CAD: 970 };
 
 function getPromoDiscountInCartCurrency() {
   if (!appliedPromo) return 0;
@@ -3572,21 +3591,17 @@ function checkAdminSaleExpiry() {
   _adminSaleTimer = setTimeout(checkAdminSaleExpiry, Math.min(left + 50, 2147483647));
 }
 
-// Load discount settings from Firestore and apply to store prices.
+// Load site settings (currency exchange rates + discount settings) from Firestore.
 if (FIREBASE_READY) {
   firebase.firestore().collection('settings').doc('siteConfig').get().then(function(doc) {
     if (doc.exists) {
       var d = doc.data();
+      var ratesChanged = applyCurrencyRates(d && d.currencyRates);
       var now = Date.now();
       var expiry = d && d.discountExpiry ? new Date(d.discountExpiry).getTime() : null;
 
       // If expiry exists and is already in the past, treat it as expired (do not enable)
-      if (expiry && now >= expiry) {
-        // expired — leave siteDiscount inactive
-        return;
-      }
-
-      if (d.discountActive && d.discountPercent > 0) {
+      if (d.discountActive && d.discountPercent > 0 && !(expiry && now >= expiry)) {
         siteDiscount = { active: true, percent: d.discountPercent, label: d.discountLabel || '', expiry: expiry };
         var banner = document.getElementById('saleBanner');
         var pct    = Math.round(d.discountPercent);
@@ -3595,6 +3610,9 @@ if (FIREBASE_READY) {
         renderCategories();
         refreshPricing(); // cart + checkout now charge the sale price, not just display it
         checkAdminSaleExpiry(); // if an expiry is set, end the sale automatically when it passes
+      } else if (ratesChanged) {
+        renderCategories();
+        refreshPricing();
       }
     }
   }).catch(function() {});

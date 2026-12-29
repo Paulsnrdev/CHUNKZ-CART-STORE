@@ -12,8 +12,10 @@ const { db } = require('./firebase-admin');
 const { isUsedUp } = require('./promo');
 
 const CURRENCIES = { NGN: 'NG', USD: 'US', GBP: 'GB', CAD: 'CA' };     // currency -> catalog price key
-const RATES      = { NGN: 1, USD: 1375, GBP: 1820, CAD: 975 };          // index.html PROMO_RATES
-const IMG_RATES  = { USD: 1375, GBP: 1820, CAD: 970 };                  // index.html imgPrices() fallbacks
+const FOREIGN_CURRENCIES = ['USD', 'GBP', 'CAD'];
+const DEFAULT_CURRENCY_RATES = { USD: 1375, GBP: 1820, CAD: 970 };
+const RATES      = { NGN: 1, ...DEFAULT_CURRENCY_RATES };              // default fallback rates
+const IMG_RATES  = { ...DEFAULT_CURRENCY_RATES };                      // default fallback imgPrices() rates
 const XXL_SURCHARGE = { NGN: 1500, GBP: 2, USD: 2.5, CAD: 3 };
 
 // Black Friday window — same instants as ChunkzBF in index.html.
@@ -42,12 +44,38 @@ function belowPaystackMin(total, currency) {
   return Math.round(total * 100) > 0 && Math.round(total * 100) < (PAYSTACK_MIN[currency] || 0) * 100;
 }
 
-// Card payments in these currencies are taken in naira at these fixed rates (Paystack can't
-// charge GBP or CAD, and USD needs enabling on the account). Orders keep their own currency and total. index.html has the same list.
-const CHARGE_IN_NGN = { USD: 1375, GBP: 1820, CAD: 970 };
-function chargeFor(total, currency) {
-  const rate = CHARGE_IN_NGN[currency];
-  return rate ? { total: Math.round(total * rate), currency: 'NGN' } : { total, currency };
+// Card payments in these currencies are taken in naira at admin-configured rates (Paystack can't
+// charge GBP or CAD, and USD needs enabling on the account). Orders keep their own currency and total.
+// Defaults mirror CHARGE_IN_NGN in index.html.
+const CHARGE_IN_NGN = { ...DEFAULT_CURRENCY_RATES };
+function normalizeCurrencyRates(raw) {
+  const out = { NGN: 1, ...DEFAULT_CURRENCY_RATES };
+  if (!raw || typeof raw !== 'object') return out;
+  for (const code of FOREIGN_CURRENCIES) {
+    const n = Number(raw[code]);
+    if (Number.isFinite(n) && n >= 1 && n <= 1000000) out[code] = Math.round(n * 100) / 100;
+  }
+  return out;
+}
+function parseCurrencyRatesInput(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'currencyRates must be an object with USD, GBP, and CAD values.' };
+  }
+  const rates = {};
+  for (const code of FOREIGN_CURRENCIES) {
+    const val = raw[code];
+    const n = typeof val === 'string' && val.trim() === '' ? NaN : Number(val);
+    if (!Number.isFinite(n) || n < 1 || n > 1000000) {
+      return { ok: false, error: code + ' rate must be a number between 1 and 1,000,000.' };
+    }
+    rates[code] = Math.round(n * 100) / 100;
+  }
+  return { ok: true, rates };
+}
+function chargeFor(total, currency, rates) {
+  const table = rates || CHARGE_IN_NGN;
+  const rate = currency && currency !== 'NGN' ? Number(table[currency] || CHARGE_IN_NGN[currency]) : 0;
+  return rate > 0 ? { total: Math.round(total * rate), currency: 'NGN' } : { total, currency };
 }
 
 /* ── Catalog lookup (cached briefly per warm instance) ── */
@@ -60,30 +88,39 @@ async function loadCatalog() {
   return cat;
 }
 
-async function loadSiteDiscount() {
+async function loadSiteConfig() {
   try {
     const snap = await db.collection('settings').doc('siteConfig').get();
     const d = snap.exists ? snap.data() : null;
-    if (!d || !d.discountActive || !(d.discountPercent > 0)) return null;
-    return { percent: Number(d.discountPercent), expiry: d.discountExpiry ? new Date(d.discountExpiry).getTime() : null };
+    const siteDiscount = (!d || !d.discountActive || !(d.discountPercent > 0)) ? null : {
+      percent: Number(d.discountPercent),
+      expiry: d.discountExpiry ? new Date(d.discountExpiry).getTime() : null,
+    };
+    const rates = normalizeCurrencyRates(d && d.currencyRates);
+    return { siteDiscount, rates };
   } catch (e) {
     console.error('[pricing] siteConfig read failed', e.message);
-    return null;
+    return { siteDiscount: null, rates: normalizeCurrencyRates(null) };
   }
 }
 
+async function loadCurrencyRates() {
+  return (await loadSiteConfig()).rates;
+}
+
 // index.html imgPrices(): an image may carry its own prices, else the category's.
-function entryPrices(cat, entry) {
+function entryPrices(cat, entry, rates) {
   if (!entry || typeof entry === 'string') return cat ? cat.prices : null;
   if (entry.prices) return entry.prices;
   if (entry.ngn === null || entry.ngn === 0) return null;
   if (entry.ngn) {
     const n = entry.ngn;
+    const r = rates || IMG_RATES;
     return {
-      NG: { amount: n,                                     currency: 'NGN' },
-      US: { amount: entry.usd || Math.round(n / IMG_RATES.USD), currency: 'USD' },
-      GB: { amount: entry.gbp || Math.round(n / IMG_RATES.GBP), currency: 'GBP' },
-      CA: { amount: entry.cad || Math.round(n / IMG_RATES.CAD), currency: 'CAD' },
+      NG: { amount: n,                               currency: 'NGN' },
+      US: { amount: entry.usd || Math.round(n / (r.USD || IMG_RATES.USD)), currency: 'USD' },
+      GB: { amount: entry.gbp || Math.round(n / (r.GBP || IMG_RATES.GBP)), currency: 'GBP' },
+      CA: { amount: entry.cad || Math.round(n / (r.CAD || IMG_RATES.CAD)), currency: 'CAD' },
     };
   }
   return cat ? cat.prices : null;
@@ -163,7 +200,8 @@ async function priceOrder(input, opts = {}) {
   const rawItems = input && input.items;
   if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 50) return { ok: false, error: 'bad_items' };
 
-  const [catalog, siteDiscount] = await Promise.all([loadCatalog(), loadSiteDiscount()]);
+  const [catalog, siteConfig] = await Promise.all([loadCatalog(), loadSiteConfig()]);
+  const { siteDiscount, rates } = siteConfig;
   const now = opts.at || Date.now();
   const modes = [saleModeAt(now, siteDiscount)];
   if (opts.lenient) modes.push(saleModeAt(now - 2 * 3600 * 1000, siteDiscount));
@@ -176,14 +214,14 @@ async function priceOrder(input, opts = {}) {
     const src  = raw && raw.src ? String(raw.src).slice(0, 500) : null;
     if (!(qty >= 1 && qty <= 100)) return { ok: false, error: 'bad_qty' };
     const found = findProduct(catalog, pid, src);
-    const prices = found && entryPrices(found.cat, found.entry);
+    const prices = found && entryPrices(found.cat, found.entry, rates);
     const p = prices && prices[CURRENCIES[currency]];
     if (!p || p.currency && p.currency !== currency || !(Number(p.amount) > 0)) {
       return { ok: false, error: 'unknown_item', item: src || pid };
     }
     const base = Number(p.amount);
     const ng = prices.NG;
-    const ngnRef = ng ? Number(ng.amount) : Math.round(base * RATES[currency]);
+    const ngnRef = ng ? Number(ng.amount) : Math.round(base * rates[currency]);
     const surcharge = size === 'XXL' ? XXL_SURCHARGE[currency] : 0;
     // cheapest legitimate price across the sale modes considered
     const unit = Math.min(...modes.map(m => unitPrice(base, ngnRef, m))) + surcharge;
@@ -197,11 +235,11 @@ async function priceOrder(input, opts = {}) {
 
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const deliveryFeeNGN = zone.fee || 0;
-  const deliveryFee = currency === 'NGN' ? deliveryFeeNGN : Math.round(deliveryFeeNGN / RATES[currency]);
-  const promo = await findPromo(input.promoCode, subtotal * RATES[currency], { lenient: !!opts.lenient, now });
+  const deliveryFee = currency === 'NGN' ? deliveryFeeNGN : Math.round(deliveryFeeNGN / rates[currency]);
+  const promo = await findPromo(input.promoCode, subtotal * rates[currency], { lenient: !!opts.lenient, now });
   // Same sum as getPromoDiscountInCartCurrency() in index.html
   const promoDiscount = promo.fixedNGN
-    ? Math.min(Math.round(promo.fixedNGN / RATES[currency]), subtotal)
+    ? Math.min(Math.round(promo.fixedNGN / rates[currency]), subtotal)
     : Math.round(subtotal * promo.pct / 100);
   const total = Math.max(0, subtotal + deliveryFee - promoDiscount);
 
@@ -218,11 +256,16 @@ async function priceOrder(input, opts = {}) {
     promoCode: promo.code,
     promoPct: promo.pct,
     promoDiscount,
-    promoDiscountNGN: Math.round(promoDiscount * RATES[currency]),
+    promoDiscountNGN: Math.round(promoDiscount * rates[currency]),
     total,
-    totalNGN: Math.round(total * (CHARGE_IN_NGN[currency] || RATES[currency])),
+    totalNGN: Math.round(total * rates[currency]),
+    rates,
     salePricing: modes[0].kind === 'bf' ? 'Black Friday' : modes[0].kind === 'site' ? 'Sale ' + modes[0].percent + '%' : '',
   };
 }
 
-module.exports = { priceOrder, belowPaystackMin, chargeFor, CHARGE_IN_NGN, PAYSTACK_MIN, ZONES, RATES, _test: { entryPrices, findProduct, saleModeAt, unitPrice } };
+module.exports = {
+  priceOrder, belowPaystackMin, chargeFor, loadCurrencyRates, normalizeCurrencyRates, parseCurrencyRatesInput,
+  CHARGE_IN_NGN, DEFAULT_CURRENCY_RATES, FOREIGN_CURRENCIES, PAYSTACK_MIN, ZONES, RATES,
+  _test: { entryPrices, findProduct, saleModeAt, unitPrice, normalizeCurrencyRates, parseCurrencyRatesInput },
+};
